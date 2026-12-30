@@ -4,20 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimalist monitor + Tailscale node dots icon -->
+    <!-- Centered inside Android's 66x66 adaptive icon safe zone (21..87) with generous padding -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M28,32 L80,32 A4,4 0 0 1 84,36 L84,66 A4,4 0 0 1 80,70 L28,70 A4,4 0 0 1 24,66 L24,36 A4,4 0 0 1 28,32 Z"
-        android:strokeWidth="4.5"
+        android:pathData="M37,38 L71,38 A3.5,3.5 0 0 1 74.5,41.5 L74.5,62.5 A3.5,3.5 0 0 1 71,66 L37,66 A3.5,3.5 0 0 1 33.5,62.5 L33.5,41.5 A3.5,3.5 0 0 1 37,38 Z"
+        android:strokeWidth="3.2"
         android:strokeColor="#38BDF8" />
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M44,77 L64,77 A2,2 0 0 1 64,81 L44,81 A2,2 0 0 1 44,77 Z" />
-    <!-- Tailnet 3x3 inspired mesh dots inside display -->
-    <path android:fillColor="#64748B" android:pathData="M42,45 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="#38BDF8" android:pathData="M54,45 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
-    <path android:fillColor="#64748B" android:pathData="M66,45 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
-    <path android:fillColor="#38BDF8" android:pathData="M42,57 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
-    <path android:fillColor="#E0F2FE" android:pathData="M54,57 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
-    <path android:fillColor="#38BDF8" android:pathData="M66,57 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+        android:pathData="M46.5,70.5 L61.5,70.5 A1.6,1.6 0 0 1 61.5,73.7 L46.5,73.7 A1.6,1.6 0 0 1 46.5,70.5 Z" />
+    <!-- Tailnet-inspired mesh dots inside display -->
+    <path android:fillColor="#64748B" android:pathData="M45,47.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    <path android:fillColor="#38BDF8" android:pathData="M54,47.5 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#64748B" android:pathData="M63,47.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+    <path android:fillColor="#38BDF8" android:pathData="M45,56.5 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#E0F2FE" android:pathData="M54,56.5 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#38BDF8" android:pathData="M63,56.5 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
 </vector>

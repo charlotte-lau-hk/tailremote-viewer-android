@@ -67,3 +67,21 @@ data class ViewerSettings(
     val showFloatingBar: Boolean = true,
     val orientation: ViewerOrientation = ViewerOrientation.AUTO
 )
+
+data class TailnetFilter(
+    val desktopsOnly: Boolean = true,
+    val onlineOnly: Boolean = false,
+    val tailRemoteReadyOnly: Boolean = false
+) {
+    val hasAnyFilter: Boolean
+        get() = desktopsOnly || onlineOnly || tailRemoteReadyOnly
+
+    fun summaryLabel(): String {
+        val parts = buildList {
+            if (desktopsOnly) add("Desktops")
+            if (onlineOnly) add("Online")
+            if (tailRemoteReadyOnly) add("TailRemote Ready")
+        }
+        return if (parts.isEmpty()) "All devices" else parts.joinToString(" · ")
+    }
+}

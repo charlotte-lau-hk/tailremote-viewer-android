@@ -21,6 +21,9 @@ class HostRepository(context: Context) {
     private val _apiConfig = MutableStateFlow(loadApiConfig())
     val apiConfig: StateFlow<TailscaleApiConfig> = _apiConfig.asStateFlow()
 
+    private val _tailnetFilter = MutableStateFlow(loadTailnetFilter())
+    val tailnetFilter: StateFlow<TailnetFilter> = _tailnetFilter.asStateFlow()
+
     private fun loadHosts(): List<SavedHost> {
         val raw = prefs.getString(KEY_HOSTS, null) ?: return emptyList()
         return try {
@@ -186,6 +189,23 @@ class HostRepository(context: Context) {
         return payload.hosts.size
     }
 
+    private fun loadTailnetFilter(): TailnetFilter {
+        return TailnetFilter(
+            desktopsOnly = prefs.getBoolean(KEY_FILTER_DESKTOPS, true),
+            onlineOnly = prefs.getBoolean(KEY_FILTER_ONLINE, false),
+            tailRemoteReadyOnly = prefs.getBoolean(KEY_FILTER_READY, false)
+        )
+    }
+
+    fun updateTailnetFilter(filter: TailnetFilter) {
+        prefs.edit()
+            .putBoolean(KEY_FILTER_DESKTOPS, filter.desktopsOnly)
+            .putBoolean(KEY_FILTER_ONLINE, filter.onlineOnly)
+            .putBoolean(KEY_FILTER_READY, filter.tailRemoteReadyOnly)
+            .apply()
+        _tailnetFilter.value = filter
+    }
+
     companion object {
         private const val PREFS_NAME = "tailremote_viewer_prefs"
         private const val KEY_HOSTS = "saved_hosts_json"
@@ -196,6 +216,9 @@ class HostRepository(context: Context) {
         private const val KEY_ORIENTATION = "viewer_orientation"
         private const val KEY_AUTH_MODE = "tailscale_auth_mode"
         private const val KEY_TAILNET = "tailscale_tailnet"
+        private const val KEY_FILTER_DESKTOPS = "filter_desktops_only"
+        private const val KEY_FILTER_ONLINE = "filter_online_only"
+        private const val KEY_FILTER_READY = "filter_tailremote_ready_only"
 
         private const val SEC_OAUTH_ID = "oauth_client_id"
         private const val SEC_OAUTH_SECRET = "oauth_client_secret"

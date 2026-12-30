@@ -14,6 +14,7 @@ import com.tailremote.viewer.data.HostReachability
 import com.tailremote.viewer.data.ParsedBackup
 import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailnetDevice
+import com.tailremote.viewer.data.TailnetFilter
 import com.tailremote.viewer.data.TailscaleApiClient
 import com.tailremote.viewer.data.TailscaleApiConfig
 import com.tailremote.viewer.data.TailscaleUrlValidator
@@ -35,6 +36,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val savedHosts: StateFlow<List<SavedHost>> = repository.savedHosts
     val settings: StateFlow<ViewerSettings> = repository.settings
     val apiConfig: StateFlow<TailscaleApiConfig> = repository.apiConfig
+    val tailnetFilter: StateFlow<TailnetFilter> = repository.tailnetFilter
 
     private val _tailnetDevices = MutableStateFlow<List<TailnetDevice>>(emptyList())
     val tailnetDevices: StateFlow<List<TailnetDevice>> = _tailnetDevices.asStateFlow()
@@ -112,15 +114,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             result.onSuccess { devices ->
                 _tailnetDevices.value = devices
-                // Probe desktop candidates that are online to detect active TailRemote hosts on :7443
+                // Probe all online tailnet devices to detect active TailRemote hosts on :7443
                 val urlsToProbe = devices
-                    .filter { it.isDesktopCandidate && it.isOnline }
+                    .filter { it.isOnline }
                     .map { it.tailRemoteUrl }
                 if (urlsToProbe.isNotEmpty() && TailscaleApiClient.isVpnActive(getApplication())) {
                     probeUrls(urlsToProbe)
                 }
             }.onFailure { err ->
                 _syncError.value = err.message ?: "Failed to sync tailnet devices."
+            }
+        }
+    }
+
+    fun updateTailnetFilter(filter: TailnetFilter) {
+        repository.updateTailnetFilter(filter)
+        if (filter.tailRemoteReadyOnly && TailscaleApiClient.isVpnActive(getApplication())) {
+            val unprobed = _tailnetDevices.value
+                .filter { it.isOnline && (_reachability.value[it.tailRemoteUrl] == null || _reachability.value[it.tailRemoteUrl] is HostReachability.Unknown) }
+                .map { it.tailRemoteUrl }
+            if (unprobed.isNotEmpty()) {
+                probeUrls(unprobed)
             }
         }
     }

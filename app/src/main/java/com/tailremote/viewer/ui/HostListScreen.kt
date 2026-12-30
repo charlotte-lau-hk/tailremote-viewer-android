@@ -20,12 +20,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -35,12 +37,14 @@ import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.tailremote.viewer.data.HostReachability
 import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailnetDevice
+import com.tailremote.viewer.data.TailnetFilter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +95,7 @@ fun HostListScreen(
     val syncError by viewModel.syncError.collectAsState()
     val apiConfig by viewModel.apiConfig.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val tailnetFilter by viewModel.tailnetFilter.collectAsState()
     val isVpnActive by viewModel.isVpnActive.collectAsState()
     val statusBanner by viewModel.statusBanner.collectAsState()
     val pendingEncryptedBackup by viewModel.pendingEncryptedBackup.collectAsState()
@@ -101,7 +107,7 @@ fun HostListScreen(
     var showTailnetSyncDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
-    var showDesktopsOnly by remember { mutableStateOf(true) }
+    var showFilterMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(statusBanner) {
         val msg = statusBanner
@@ -353,25 +359,151 @@ fun HostListScreen(
                     }
                 }
             } else {
+                val filtered = tailnetDevices.filter { device ->
+                    val passDesktop = !tailnetFilter.desktopsOnly || device.isDesktopCandidate
+                    val passOnline = !tailnetFilter.onlineOnly || device.isOnline
+                    val state = reachability[device.tailRemoteUrl]
+                    val passReady = !tailnetFilter.tailRemoteReadyOnly || state is HostReachability.Ready
+                    passDesktop && passOnline && passReady
+                }
+                val isProbingAny = tailnetDevices.any { device ->
+                    reachability[device.tailRemoteUrl] is HostReachability.Checking
+                }
+
                 item(key = "tailnet_filters") {
-                    val desktopCount = tailnetDevices.count { it.isDesktopCandidate }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = showDesktopsOnly,
-                            onClick = { showDesktopsOnly = true },
-                            label = { Text("Desktops ($desktopCount)", maxLines = 1, softWrap = false) }
-                        )
-                        FilterChip(
-                            selected = !showDesktopsOnly,
-                            onClick = { showDesktopsOnly = false },
-                            label = { Text("All (${tailnetDevices.size})", maxLines = 1, softWrap = false) }
-                        )
-                        if (isSyncing) {
+                        Box {
+                            FilterChip(
+                                selected = tailnetFilter.hasAnyFilter,
+                                onClick = { showFilterMenu = true },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FilterList,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "${tailnetFilter.summaryLabel()} (${filtered.size})",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDropDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            )
+
+                            DropdownMenu(
+                                expanded = showFilterMenu,
+                                onDismissRequest = { showFilterMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text("Desktops only", fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "macOS, Windows, Linux",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = {
+                                        Checkbox(
+                                            checked = tailnetFilter.desktopsOnly,
+                                            onCheckedChange = null
+                                        )
+                                    },
+                                    onClick = {
+                                        viewModel.updateTailnetFilter(
+                                            tailnetFilter.copy(desktopsOnly = !tailnetFilter.desktopsOnly)
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text("Online only", fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "Hide offline tailnet devices",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = {
+                                        Checkbox(
+                                            checked = tailnetFilter.onlineOnly,
+                                            onCheckedChange = null
+                                        )
+                                    },
+                                    onClick = {
+                                        viewModel.updateTailnetFilter(
+                                            tailnetFilter.copy(onlineOnly = !tailnetFilter.onlineOnly)
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text("TailRemote ready only", fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "Hide hosts without :7443 active",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = {
+                                        Checkbox(
+                                            checked = tailnetFilter.tailRemoteReadyOnly,
+                                            onCheckedChange = null
+                                        )
+                                    },
+                                    onClick = {
+                                        viewModel.updateTailnetFilter(
+                                            tailnetFilter.copy(tailRemoteReadyOnly = !tailnetFilter.tailRemoteReadyOnly)
+                                        )
+                                    }
+                                )
+                                if (tailnetFilter.hasAnyFilter) {
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Show all devices",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        },
+                                        onClick = {
+                                            viewModel.updateTailnetFilter(
+                                                TailnetFilter(
+                                                    desktopsOnly = false,
+                                                    onlineOnly = false,
+                                                    tailRemoteReadyOnly = false
+                                                )
+                                            )
+                                            showFilterMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isSyncing || (tailnetFilter.tailRemoteReadyOnly && isProbingAny)) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp
                             )
                         }
@@ -395,20 +527,46 @@ fun HostListScreen(
                     }
                 }
 
-                val filtered = if (showDesktopsOnly) {
-                    tailnetDevices.filter { it.isDesktopCandidate }
-                } else {
-                    tailnetDevices
-                }
-
                 if (filtered.isEmpty() && !isSyncing && syncError == null) {
                     item(key = "tailnet_empty") {
-                        Text(
-                            text = "No matching tailnet devices found.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = when {
+                                    tailnetFilter.tailRemoteReadyOnly && isProbingAny ->
+                                        "Checking online devices for TailRemote on :7443…"
+                                    tailnetFilter.tailRemoteReadyOnly && !isVpnActive ->
+                                        "Connect Tailscale VPN to detect TailRemote hosts."
+                                    tailnetFilter.hasAnyFilter ->
+                                        "No devices match the current filter."
+                                    else ->
+                                        "No tailnet devices found."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (tailnetFilter.hasAnyFilter && !isProbingAny) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.updateTailnetFilter(
+                                            TailnetFilter(
+                                                desktopsOnly = false,
+                                                onlineOnly = false,
+                                                tailRemoteReadyOnly = false
+                                            )
+                                        )
+                                    }
+                                ) {
+                                    Text("Show all")
+                                }
+                            }
+                        }
                     }
                 } else {
                     items(filtered, key = { "ts_${it.id}" }) { device ->

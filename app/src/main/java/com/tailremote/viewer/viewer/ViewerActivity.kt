@@ -177,6 +177,20 @@ class ViewerActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE &&
+            errorTitle == null &&
+            !showSessionMenu &&
+            !isLoading
+        ) {
+            val wv = webView
+            if (wv != null) {
+                return wv.dispatchKeyEvent(event)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && settings.immersiveMode) {
