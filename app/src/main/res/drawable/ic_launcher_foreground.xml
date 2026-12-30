@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist monitor + Tailscale node dots icon -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,32 L80,32 A4,4 0 0 1 84,36 L84,66 A4,4 0 0 1 80,70 L28,70 A4,4 0 0 1 24,66 L24,36 A4,4 0 0 1 28,32 Z"
+        android:strokeWidth="4.5"
+        android:strokeColor="#38BDF8" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M44,77 L64,77 A2,2 0 0 1 64,81 L44,81 A2,2 0 0 1 44,77 Z" />
+    <!-- Tailnet 3x3 inspired mesh dots inside display -->
+    <path android:fillColor="#64748B" android:pathData="M42,45 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path android:fillColor="#38BDF8" android:pathData="M54,45 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#64748B" android:pathData="M66,45 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path android:fillColor="#38BDF8" android:pathData="M42,57 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#E0F2FE" android:pathData="M54,57 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path android:fillColor="#38BDF8" android:pathData="M66,57 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+</vector>
