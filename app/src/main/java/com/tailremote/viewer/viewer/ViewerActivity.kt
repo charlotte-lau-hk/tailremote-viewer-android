@@ -26,16 +26,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,11 +52,12 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VpnKey
@@ -86,13 +86,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.net.Inet4Address
+import java.net.InetAddress
 import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -414,8 +419,12 @@ class ViewerActivity : ComponentActivity() {
             )
 
             if (settings.showFloatingBar && !isLoading && errorTitle == null) {
+                val tailnetFqdn = remember(targetUrl) {
+                    runCatching { Uri.parse(targetUrl).host?.trimEnd('.') }.getOrNull().orEmpty()
+                }
                 FloatingSessionPill(
                     hostName = hostName,
+                    tailnetFqdn = tailnetFqdn,
                     onReload = { reloadViewer() },
                     onDisconnect = { finish() }
                 )
@@ -580,13 +589,30 @@ class ViewerActivity : ComponentActivity() {
     @Composable
     private fun FloatingSessionPill(
         hostName: String,
+        tailnetFqdn: String,
         onReload: () -> Unit,
         onDisconnect: () -> Unit
     ) {
         var isExpanded by remember { mutableStateOf(true) }
+        var dockedRight by remember { mutableStateOf(true) }
         var interactionTick by remember { mutableIntStateOf(0) }
-        var offsetXPx by remember { mutableFloatStateOf(0f) }
-        var pillWidthPx by remember { mutableIntStateOf(0) }
+        var resolvedIp by remember(tailnetFqdn) { mutableStateOf<String?>(null) }
+
+        val density = LocalDensity.current
+        var topOffsetPx by remember { mutableFloatStateOf(with(density) { 88.dp.toPx() }) }
+        var dockHeightPx by remember { mutableIntStateOf(with(density) { 56.dp.toPx() }.roundToInt()) }
+
+        // Resolve Tailscale MagicDNS IP (preferring IPv4 100.x.y.z) in background
+        LaunchedEffect(tailnetFqdn) {
+            if (tailnetFqdn.isBlank()) return@LaunchedEffect
+            resolvedIp = withContext(Dispatchers.IO) {
+                runCatching {
+                    val addresses = InetAddress.getAllByName(tailnetFqdn)
+                    val v4 = addresses.firstOrNull { it is Inet4Address }
+                    (v4 ?: addresses.firstOrNull())?.hostAddress
+                }.getOrNull()
+            }
+        }
 
         LaunchedEffect(isExpanded, interactionTick) {
             if (isExpanded) {
@@ -598,154 +624,255 @@ class ViewerActivity : ComponentActivity() {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
-                .padding(top = 8.dp, start = 12.dp, end = 12.dp),
-            contentAlignment = Alignment.TopCenter
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                )
         ) {
-            val density = LocalDensity.current
             val containerWidthPx = with(density) { maxWidth.toPx() }
-            val maxHorizontalOffset = ((containerWidthPx - pillWidthPx) / 2f).coerceAtLeast(0f)
-            val clampedOffsetX = offsetXPx.coerceIn(-maxHorizontalOffset, maxHorizontalOffset)
+            val containerHeightPx = with(density) { maxHeight.toPx() }
+            val minTopPx = with(density) { 56.dp.toPx() }
+            val bottomMarginPx = with(density) { 20.dp.toPx() }
+            val maxTopPx = (containerHeightPx - dockHeightPx - bottomMarginPx).coerceAtLeast(minTopPx)
+            val clampedTopPx = topOffsetPx.coerceIn(minTopPx, maxTopPx)
 
-            // Keep stored offset clamped whenever orientation or pill size changes
-            LaunchedEffect(maxHorizontalOffset) {
-                offsetXPx = offsetXPx.coerceIn(-maxHorizontalOffset, maxHorizontalOffset)
+            LaunchedEffect(minTopPx, maxTopPx) {
+                topOffsetPx = topOffsetPx.coerceIn(minTopPx, maxTopPx)
             }
 
-            Box(
+            Row(
                 modifier = Modifier
-                    .offset { IntOffset(clampedOffsetX.roundToInt(), 0) }
-                    .onSizeChanged { size -> pillWidthPx = size.width }
-                    .pointerInput(maxHorizontalOffset) {
-                        detectHorizontalDragGestures { change, dragAmount ->
-                            change.consume()
-                            offsetXPx = (offsetXPx + dragAmount).coerceIn(-maxHorizontalOffset, maxHorizontalOffset)
-                            interactionTick++
+                    .align(if (dockedRight) Alignment.TopEnd else Alignment.TopStart)
+                    .offset { IntOffset(0, clampedTopPx.roundToInt()) }
+                    .onSizeChanged { size -> dockHeightPx = size.height },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val pillHandle: @Composable () -> Unit = {
+                    val handleShape = if (dockedRight) {
+                        RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+                    } else {
+                        RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+                    }
+                    Surface(
+                        shape = handleShape,
+                        color = androidx.compose.ui.graphics.Color(if (isExpanded) 0xD90F172A else 0x730F172A),
+                        border = BorderStroke(
+                            1.dp,
+                            androidx.compose.ui.graphics.Color(if (isExpanded) 0x6638BDF8 else 0x40FFFFFF)
+                        ),
+                        modifier = Modifier
+                            .clip(handleShape)
+                            .clickable {
+                                isExpanded = !isExpanded
+                                interactionTick++
+                            }
+                            .pointerInput(containerWidthPx, minTopPx, maxTopPx) {
+                                var dragTotalX = 0f
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dragTotalX = 0f
+                                        interactionTick++
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        topOffsetPx = (topOffsetPx + dragAmount.y).coerceIn(minTopPx, maxTopPx)
+                                        dragTotalX += dragAmount.x
+                                        val snapThreshold = containerWidthPx * 0.35f
+                                        if (dockedRight && dragTotalX < -snapThreshold) {
+                                            dockedRight = false
+                                            dragTotalX = 0f
+                                        } else if (!dockedRight && dragTotalX > snapThreshold) {
+                                            dockedRight = true
+                                            dragTotalX = 0f
+                                        }
+                                        interactionTick++
+                                    }
+                                )
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .height(56.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        androidx.compose.ui.graphics.Color(
+                                            if (isExpanded) 0xE6E2E8F0 else 0xB3E2E8F0
+                                        )
+                                    )
+                            )
                         }
                     }
-            ) {
-                AnimatedContent(
-                    targetState = isExpanded,
-                    transitionSpec = {
-                        (fadeIn() + scaleIn(initialScale = 0.92f)) togetherWith
-                            (fadeOut() + scaleOut(targetScale = 0.92f))
-                    },
-                    label = "floating_session_pill"
-                ) { expanded ->
-                    if (expanded) {
+                }
+
+                val sessionCard: @Composable () -> Unit = {
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.92f)
+                    ) {
                         Surface(
-                            shape = RoundedCornerShape(50),
-                            color = androidx.compose.ui.graphics.Color(0xD90F172A),
-                            border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x5538BDF8)),
-                            shadowElevation = 6.dp
+                            shape = RoundedCornerShape(18.dp),
+                            color = androidx.compose.ui.graphics.Color(0xE60F172A),
+                            border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x6638BDF8)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier.width(236.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { isExpanded = false }
-                                        .padding(vertical = 2.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(androidx.compose.ui.graphics.Color(0xFF34D399))
-                                    )
-                                    Text(
-                                        text = hostName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 130.dp)
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(androidx.compose.ui.graphics.Color(0x26FFFFFF))
-                                        .clickable {
-                                            interactionTick++
-                                            isExpanded = false
-                                            onReload()
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Reload",
-                                        tint = androidx.compose.ui.graphics.Color(0xFFE2E8F0),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = androidx.compose.ui.graphics.Color(0xFFE11D48),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { onDisconnect() }
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = null,
-                                            tint = androidx.compose.ui.graphics.Color.White,
-                                            modifier = Modifier.size(14.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(androidx.compose.ui.graphics.Color(0xFF34D399))
                                         )
                                         Text(
-                                            text = "Disconnect",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = androidx.compose.ui.graphics.Color.White,
+                                            text = hostName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
-                                            softWrap = false
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .clickable { isExpanded = false },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (dockedRight) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
+                                            contentDescription = "Collapse",
+                                            tint = androidx.compose.ui.graphics.Color(0xFF94A3B8),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                if (tailnetFqdn.isNotBlank()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = tailnetFqdn,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = androidx.compose.ui.graphics.Color(0xFF94A3B8),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val ip = resolvedIp
+                                        if (!ip.isNullOrBlank()) {
+                                            Text(
+                                                text = ip,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = androidx.compose.ui.graphics.Color(0x26FFFFFF),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                isExpanded = false
+                                                onReload()
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                tint = androidx.compose.ui.graphics.Color(0xFFF1F5F9),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Reload",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = androidx.compose.ui.graphics.Color(0xFFF1F5F9),
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = androidx.compose.ui.graphics.Color(0xFFE11D48),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { onDisconnect() }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                tint = androidx.compose.ui.graphics.Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Disconnect",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = androidx.compose.ui.graphics.Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    } else {
-                        // Subtle translucent auto-hidden handle; tap to expand or drag horizontally
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = androidx.compose.ui.graphics.Color(0x590F172A),
-                            border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x38FFFFFF)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    isExpanded = true
-                                    interactionTick++
-                                }
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(34.dp)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(androidx.compose.ui.graphics.Color(0xA6E2E8F0))
-                                )
-                            }
-                        }
                     }
+                }
+
+                if (dockedRight) {
+                    sessionCard()
+                    pillHandle()
+                } else {
+                    pillHandle()
+                    sessionCard()
                 }
             }
         }

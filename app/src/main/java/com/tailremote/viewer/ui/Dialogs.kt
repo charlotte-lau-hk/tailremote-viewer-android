@@ -403,7 +403,7 @@ fun ViewerSettingsDialog(
                 )
                 SettingToggleRow(
                     title = "Floating session pill",
-                    subtitle = "Auto-hiding top handle with host name & disconnect",
+                    subtitle = "Auto-hiding side pill with host name, tailnet IP & disconnect",
                     checked = settings.showFloatingBar,
                     onCheckedChange = {
                         settings = settings.copy(showFloatingBar = it)

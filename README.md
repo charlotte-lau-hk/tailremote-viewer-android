@@ -11,7 +11,7 @@ A lightweight (~1.5 MB) Android viewer that opens your TailRemote hosts inside a
 - **Tailscale-only security:** Enforces `https://*.ts.net` on top-level navigation and WebRTC permissions, disables cleartext HTTP (`usesCleartextTraffic="false"`), and rejects invalid TLS certificates.
 - **Remote workstation viewer UX:**
   - Fullscreen immersive mode + keep-screen-on + orientation selector (Auto / Landscape / Portrait)
-  - Auto-collapsing, horizontally draggable top-center **Floating Session Pill** (shows host name, Reload, and Disconnect)
+  - Auto-collapsing **Side-Edge Floating Pill** (draggable up/down, snaps left/right, clear of TailRemote's top bar; expands to show host name, tailnet FQDN, resolved Tailscale IP, Reload, and Disconnect)
   - Accidental back-swipe confirmation guard
   - Hardware-accelerated WebRTC playback and Android file picker support for TailRemote file transfer
 - **Backup & Restore (Google Drive / Files):** Export and restore your saved hosts, viewer settings, and **AES-256-GCM + PBKDF2-encrypted** Tailscale OAuth/API credentials directly via Android's system file picker (Google Drive or local storage) — no Google Sign-In required inside the app.
