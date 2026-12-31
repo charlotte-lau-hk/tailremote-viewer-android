@@ -144,12 +144,12 @@ fun HostListScreen(
                 title = {
                     Column {
                         Text(
-                            text = "TailRemote",
+                            text = "TR Viewer",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Isolated Chromium • Tailscale Only",
+                            text = "Unofficial TailRemote • Tailscale Only",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

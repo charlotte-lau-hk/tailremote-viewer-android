@@ -1,0 +1,13 @@
+TR Viewer is an unofficial, independent, open-source Android client for TailRemote over Tailscale. It is not affiliated with or endorsed by TailRemote or Tailscale.
+
+It opens your TailRemote remote desktop hosts inside an isolated Android System WebView (Chromium engine) with no Chrome profile, no tracking, and strict Tailscale HTTPS (*.ts.net) enforcement.
+
+Key features:
+- Isolated Chromium engine: runs inside Android System WebView completely separated from Google Chrome (no bookmarks, tabs, history, or address bar). TailRemote UI preferences persist only inside the app sandbox, with one-tap WebView data clearing.
+- Two-tab home screen: Saved Hosts (default daily launcher with pinning, Home Screen shortcuts, per-host orientation, and QR scanner) and Tailnet (optional Tailscale API discovery).
+- Optional read-only Tailnet discovery: connect a Tailscale OAuth client (devices:core:read) or API token encrypted locally via Android Keystore (AES-256-GCM) to list machines, live-probe :7443/api/status, and filter by Desktops only, Online only, TailRemote ready only, or Hide already saved.
+- Strict Tailscale-only security: enforces https://*.ts.net on navigation, WebRTC permissions, downloads, and clipboard bridges; disables cleartext HTTP; rejects invalid TLS certificates; optional Biometric / PIN app lock with live profile capability status.
+- Remote workstation UX: fullscreen immersive mode, keep-screen-on, automatic Gboard viewport resize, draggable auto-hiding side-edge floating pill (host name, tailnet FQDN/IP, latency, quick host switcher, 1-tap rotate, editable two-way clipboard manager, reload, disconnect), remote-to-phone downloads, Wi-Fi/5G reconnect banner, and Bluetooth keyboard Esc forwarding.
+- Encrypted backup and restore: export and import hosts, settings, and PBKDF2 + AES-256-GCM encrypted Tailscale credentials via Android's system file picker (Google Drive or local files).
+
+Tip: Android allows one VPN per profile. You can run Tailscale and TR Viewer inside an Android Work Profile while keeping another VPN active in your Personal profile.

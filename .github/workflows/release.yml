@@ -49,7 +49,7 @@ jobs:
       - name: Package APK and SHA-256 checksum
         run: |
           TAG="${GITHUB_REF_NAME:-dev}"
-          APK_NAME="TailRemoteViewer-${TAG}.apk"
+          APK_NAME="TRViewer-${TAG}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           sha256sum "${APK_NAME}" > SHA256SUMS.txt
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"

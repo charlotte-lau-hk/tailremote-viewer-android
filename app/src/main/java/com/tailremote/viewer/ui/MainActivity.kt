@@ -264,7 +264,7 @@ class MainActivity : FragmentActivity() {
 
         val shortcut = ShortcutInfoCompat.Builder(this, "tailremote_host_${host.id}")
             .setShortLabel(host.name.take(24))
-            .setLongLabel("${host.name} (TailRemote)")
+            .setLongLabel("${host.name} (TR Viewer)")
             .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
             .setIntent(launchIntent)
             .build()
@@ -377,7 +377,7 @@ class MainActivity : FragmentActivity() {
         )
 
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock TailRemote Viewer")
+            .setTitle("Unlock TR Viewer")
             .setSubtitle("Authenticate to access your Tailscale hosts")
             .setAllowedAuthenticators(BIOMETRIC_AUTHENTICATORS)
             .build()
@@ -409,7 +409,7 @@ class MainActivity : FragmentActivity() {
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "TailRemote Viewer Locked",
+                    text = "TR Viewer Locked",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground

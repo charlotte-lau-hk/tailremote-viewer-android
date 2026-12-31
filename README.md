@@ -1,38 +1,52 @@
-# TailRemote Viewer (Unofficial) for Android
+# TR Viewer — Unofficial TailRemote Viewer
 
-> **Disclaimer:** This is an **unofficial, independent third-party Android WebView wrapper** for [TailRemote](https://github.com/LewisOrton/tailremote) over [Tailscale](https://tailscale.com/). It is not affiliated with or endorsed by TailRemote or Tailscale.
+> **Disclaimer:** **TR Viewer** is an **unofficial, independent, open-source Android client** for [TailRemote](https://github.com/LewisOrton/tailremote) over [Tailscale](https://tailscale.com/). It is not affiliated with or endorsed by TailRemote or Tailscale.
 
-A lightweight (~1.6 MB) Android viewer that opens your TailRemote hosts inside an **isolated Android System WebView** (Chromium engine) with **zero Chrome profile** and **strict Tailscale HTTPS (`*.ts.net`) enforcement**.
+A lightweight (~2.2 MB) Android viewer that opens your TailRemote hosts inside an **isolated Android System WebView** (Chromium engine) with **zero Chrome profile**, **zero trackers**, and **strict Tailscale HTTPS (`*.ts.net`) enforcement**.
 
 ## Features
-- **Isolated Chromium engine (no Chrome profile):** Runs on Android System WebView completely isolated from Google Chrome (no Google account, bookmarks, tabs, history, or address bar). TailRemote's own UI preferences (`localStorage` / cookies) persist inside this app's private sandbox, with a one-tap **Clear Isolated WebView Data** button in settings.
-- **Saved hosts + Home Screen shortcuts + Per-host orientation:** Add, edit, pin, and delete `https://<host>.ts.net:7443` hosts, set per-host orientation overrides, scan TailRemote QR codes, or pin **1-tap Home Screen shortcuts** directly to any machine.
-- **Optional Tailnet host sync + clean Filter menu:** Connect a **read-only** Tailscale OAuth client (`devices:core:read`) or API access token (encrypted locally with Android Keystore AES-256-GCM) to list your tailnet machines, live-probe `:7443/api/status`, and filter by **Desktops only**, **Online only**, or **TailRemote ready only**.
-- **Tailscale-only security + optional Biometric Lock:** Enforces `https://*.ts.net` on top-level navigation, WebRTC permissions, downloads, and JS bridges; disables cleartext HTTP (`usesCleartextTraffic="false"`); rejects invalid TLS certificates; and offers optional **Fingerprint / Face / PIN app lock**.
+- **Isolated Chromium engine (no Chrome profile):** Runs on Android System WebView completely isolated from Google Chrome (no Google account, bookmarks, tabs, history, or address bar). TailRemote's own UI preferences (`localStorage` / cookies) persist only inside this app's private sandbox, with a one-tap **Clear Isolated WebView Data** button in settings.
+- **Two-tab home screen (`Saved` & `Tailnet`):**
+  - **Saved** (default): daily launcher with pinning, **1-tap Home Screen shortcuts**, per-host screen orientation overrides, live `:7443/api/status` latency badges, and QR code scanning.
+  - **Tailnet**: optional read-only Tailscale API discovery (OAuth `devices:core:read` or API token, encrypted locally via Android Keystore AES-256-GCM) with a clean Filter menu (**Desktops only**, **Online only**, **TailRemote ready only**, **Hide already saved**).
+- **Tailscale-only security + optional Biometric / PIN Lock:** Enforces `https://*.ts.net` on top-level navigation, WebRTC permissions, downloads, and JS bridges; disables cleartext HTTP (`usesCleartextTraffic="false"`); rejects invalid TLS certificates; and offers optional **Biometric / PIN app lock** with live profile capability status.
 - **Remote workstation viewer UX:**
   - Fullscreen immersive mode + keep-screen-on + **Gboard auto-resize** (`imePadding` so the keyboard never covers your desktop)
   - Auto-collapsing **Side-Edge Floating Pill** (draggable up/down, snaps left/right) expanding to show **Host Name**, **Tailnet FQDN**, **live Tailscale IP + latency**, **Quick Host Switcher**, **1-tap Rotate**, **Editable Two-Way Clipboard Manager**, **Reload**, and **Disconnect**
   - **Two-way Clipboard Manager + native WebView clipboard bridge:** Pull text from your Mac/PC (`GET /api/clipboard`) or phone, edit freely with Gboard, and send straight back (`POST /api/clipboard`)
   - **Remote → Phone file downloads** (including WebRTC `blob:` transfers saved straight to Android Downloads) and Android file picker for uploads
   - **Wi-Fi ↔ 5G network-switch banner** with 1-tap reconnect, Bluetooth keyboard `Esc` forwarding, and accidental back-swipe confirmation guard
-- **Encrypted Backup & Restore (Google Drive / Files):** Export and restore saved hosts, per-host preferences, viewer settings, and **PBKDF2 + AES-256-GCM encrypted** Tailscale OAuth/API credentials directly via Android's system file picker (Google Drive or local storage) — no Google Sign-In required inside the app.
+- **Encrypted Backup & Restore (Google Drive / Files):** Export and restore saved hosts, per-host preferences, viewer settings, and **PBKDF2 + AES-256-GCM encrypted** Tailscale OAuth/API credentials via Android's system file picker (Google Drive or local storage) — no Google Sign-In required inside the app.
 
 ## Download & Install
-1. Download the latest `TailRemoteViewer-v*.apk` from [**Releases**](https://github.com/charlotte-lau-hk/tailremote-viewer-android/releases).
+
+### Option 1: Auto-Updates via Obtainium (Recommended)
+[Obtainium](https://github.com/ImranR98/Obtainium) tracks GitHub Releases directly and notifies you whenever a new signed APK is published:
+1. Install **Obtainium** on your Android phone (or inside your Work Profile).
+2. Tap **Add App** and paste this repository URL:
+   ```
+   https://github.com/charlotte-lau-hk/tailremote-viewer-android
+   ```
+3. Tap **Add** — Obtainium automatically detects the signed `TRViewer-v*.apk` asset from Releases and handles future updates in one tap.
+
+### Option 2: Manual APK Download
+1. Download the latest `TRViewer-v*.apk` from [**Releases**](https://github.com/charlotte-lau-hk/tailremote-viewer-android/releases) (verify with `SHA256SUMS.txt` if desired).
 2. Open the APK on your Android phone (Android 8.0+ / API 26+) and allow **Install unknown apps** when prompted.
 3. Make sure the **Tailscale** Android app is connected to your tailnet.
 
-> **Tip (Auto-updates):** Track and auto-update directly from GitHub Releases using [Obtainium](https://github.com/ImranR98/Obtainium).
+> **Upgrading from v1.1.0 – v1.2.1 (`TailRemote Viewer`):** The package ID (`io.github.charlottelauhk.tailremoteviewer`) and release signing key are unchanged — installing `TRViewer-v1.2.2+.apk` upgrades smoothly in place while keeping all saved hosts and settings intact.
 
-> **Tip (Using another VPN on Android):** Android allows one active VPN per profile. Keep another VPN running in your Personal profile while running **Tailscale + TailRemote Viewer** inside an Android **Work Profile** (e.g., via Shelter or Insular).
+> **Tip (Using another VPN on Android):** Android allows one active VPN per profile. Keep another VPN running in your Personal profile while running **Tailscale + TR Viewer** inside an Android **Work Profile** (e.g. via Shelter or Insular). Note that Android Work Profiles manage fingerprints separately in Android Settings.
 
 ## Optional: Automatic Tailnet Host List
 Android sandboxing prevents apps from reading the Tailscale Android app's local peer list directly. To populate your tailnet devices automatically:
 1. Open the **Tailscale Admin Console** → **Settings** → **Trust credentials** → **OAuth clients**.
 2. Create an OAuth client with **only** read access to Devices (`devices:core:read`). OAuth clients never expire.
-3. In **TailRemote Viewer (Unofficial)**, tap the cloud-sync icon in the top bar, choose **OAuth Client (Recommended)**, and enter your **Client ID** and **Client Secret**.
+3. In **TR Viewer**, switch to the **Tailnet** tab, tap **Connect Tailscale API** (or **API**), choose **OAuth Client (Recommended)**, and enter your **Client ID** and **Client Secret**.
 
 ## Build from Source
+All dependencies are 100% open source and fetched from `google()` and `mavenCentral()`. Release APKs exclude Google's `DependencyInfoBlock` for clean F-Droid / IzzyOnDroid verification.
+
 ```bash
 ./gradlew assembleRelease
 ```

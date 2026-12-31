@@ -1,0 +1,4 @@
+- Renamed display branding to TR Viewer (Unofficial TailRemote Viewer) while preserving package ID for seamless upgrades
+- Added Fastlane metadata (title, descriptions, changelogs, icon, feature graphic) for IzzyOnDroid and F-Droid
+- Disabled Google DependencyInfoBlock in release APKs and cleaned Maven/signing config for reproducible FOSS builds
+- Updated README with Obtainium auto-update guide
