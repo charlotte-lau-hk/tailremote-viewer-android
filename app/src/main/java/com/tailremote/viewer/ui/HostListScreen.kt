@@ -121,6 +121,7 @@ fun HostListScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
+    var inspectedHost by remember { mutableStateOf<HostStatusTarget?>(null) }
 
     LaunchedEffect(statusBanner) {
         val msg = statusBanner
@@ -344,10 +345,23 @@ fun HostListScreen(
                             }
                         } else {
                             items(savedHosts, key = { it.id }) { host ->
+                                val hostState = reachability[host.url] ?: HostReachability.Unknown
                                 SavedHostCard(
                                     host = host,
-                                    reachability = reachability[host.url] ?: HostReachability.Unknown,
-                                    onConnect = { onConnect(host.url, host.name) },
+                                    reachability = hostState,
+                                    onConnect = {
+                                        if (isVpnActive && hostState is HostReachability.Ready) {
+                                            onConnect(host.url, host.name)
+                                        } else {
+                                            inspectedHost = HostStatusTarget(
+                                                name = host.name,
+                                                url = host.url
+                                            )
+                                            if (isVpnActive && hostState is HostReachability.Unknown) {
+                                                viewModel.probeUrls(listOf(host.url))
+                                            }
+                                        }
+                                    },
                                     onTogglePin = { viewModel.togglePin(host.id) },
                                     onAddToHomeScreen = { onPinHomeShortcut(host) },
                                     onEdit = {
@@ -657,11 +671,27 @@ fun HostListScreen(
                             } else {
                                 items(filtered, key = { "ts_${it.id}" }) { device ->
                                     val isSaved = device.tailRemoteUrl.lowercase() in savedUrlSet
+                                    val devState = reachability[device.tailRemoteUrl] ?: HostReachability.Unknown
                                     TailnetDeviceCard(
                                         device = device,
-                                        reachability = reachability[device.tailRemoteUrl] ?: HostReachability.Unknown,
+                                        reachability = devState,
                                         isSaved = isSaved,
-                                        onConnect = { onConnect(device.tailRemoteUrl, device.hostname) },
+                                        onConnect = {
+                                            if (isVpnActive && device.isOnline && devState is HostReachability.Ready) {
+                                                onConnect(device.tailRemoteUrl, device.hostname)
+                                            } else {
+                                                inspectedHost = HostStatusTarget(
+                                                    name = device.hostname,
+                                                    url = device.tailRemoteUrl,
+                                                    os = device.os,
+                                                    tailnetOnline = device.isOnline,
+                                                    lastSeen = device.lastSeen
+                                                )
+                                                if (isVpnActive && device.isOnline && devState is HostReachability.Unknown) {
+                                                    viewModel.probeUrls(listOf(device.tailRemoteUrl))
+                                                }
+                                            }
+                                        },
                                         onSave = { viewModel.saveTailnetDevice(device) }
                                     )
                                 }
@@ -737,6 +767,39 @@ fun HostListScreen(
             onUnlock = { passphrase, onError, onSuccess ->
                 viewModel.unlockEncryptedBackup(passphrase, onError, onSuccess)
             }
+        )
+    }
+
+    val activeStatusTarget = inspectedHost
+    if (activeStatusTarget != null) {
+        val liveTailnetDevice = tailnetDevices.firstOrNull {
+            it.tailRemoteUrl.equals(activeStatusTarget.url, ignoreCase = true)
+        }
+        val liveTarget = if (liveTailnetDevice != null) {
+            activeStatusTarget.copy(
+                os = liveTailnetDevice.os,
+                tailnetOnline = liveTailnetDevice.isOnline,
+                lastSeen = liveTailnetDevice.lastSeen
+            )
+        } else {
+            activeStatusTarget
+        }
+        val liveReachability = reachability[liveTarget.url] ?: HostReachability.Unknown
+        HostStatusDialog(
+            target = liveTarget,
+            reachability = liveReachability,
+            isVpnActive = isVpnActive,
+            isTailscaleAppInstalled = isTailscaleAppInstalled,
+            onRecheck = {
+                viewModel.refreshVpnState()
+                viewModel.probeUrls(listOf(liveTarget.url))
+                if (apiConfig.isConfigured && liveTarget.tailnetOnline == false) {
+                    viewModel.syncTailnetDevices()
+                }
+            },
+            onConnect = { onConnect(liveTarget.url, liveTarget.name) },
+            onOpenTailscaleApp = onOpenTailscaleApp,
+            onDismiss = { inspectedHost = null }
         )
     }
 }
@@ -995,7 +1058,7 @@ private fun ReachabilityBadge(reachability: HostReachability) {
     val isDark = LocalIsDarkTheme.current
     val (label, bgColor, textColor) = when (reachability) {
         HostReachability.Unknown -> Triple(
-            "Tap to connect",
+            "Tap to check",
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant
         )

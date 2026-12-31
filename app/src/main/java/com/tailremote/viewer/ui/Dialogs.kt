@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -34,16 +36,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tailremote.viewer.data.AppThemeMode
+import com.tailremote.viewer.data.HostReachability
 import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailscaleApiConfig
 import com.tailremote.viewer.data.TailscaleAuthMode
 import com.tailremote.viewer.data.TailscaleUrlValidator
 import com.tailremote.viewer.data.ViewerOrientation
 import com.tailremote.viewer.data.ViewerSettings
+import com.tailremote.viewer.ui.theme.LocalIsDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -864,4 +869,196 @@ private fun SettingToggleRow(
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
+}
+
+data class HostStatusTarget(
+    val name: String,
+    val url: String,
+    val os: String? = null,
+    val tailnetOnline: Boolean? = null,
+    val lastSeen: String? = null
+)
+
+@Composable
+fun HostStatusDialog(
+    target: HostStatusTarget,
+    reachability: HostReachability,
+    isVpnActive: Boolean,
+    isTailscaleAppInstalled: Boolean,
+    onRecheck: () -> Unit,
+    onConnect: () -> Unit,
+    onOpenTailscaleApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val isReady = isVpnActive && reachability is HostReachability.Ready
+    val isChecking = reachability is HostReachability.Checking
+
+    val statusTitle = when {
+        !isVpnActive -> "Tailscale VPN disconnected"
+        isReady -> "TailRemote Ready • ${(reachability as HostReachability.Ready).latencyMs}ms"
+        isChecking -> "Checking TailRemote on :7443…"
+        target.tailnetOnline == false -> "Tailnet device offline"
+        reachability is HostReachability.Offline -> "TailRemote unavailable (${reachability.detail})"
+        else -> "Status not checked yet"
+    }
+
+    val statusDescription = when {
+        !isVpnActive ->
+            "Connect the Tailscale app before checking or connecting to *.ts.net hosts."
+        isReady ->
+            "Port 7443 is responding over Tailscale HTTPS. You can connect now."
+        isChecking ->
+            "Probing https://${target.url.removePrefix("https://")}/api/status…"
+        target.tailnetOnline == false -> buildString {
+            append("This device is currently reported offline on your tailnet.")
+            if (!target.lastSeen.isNullOrBlank()) {
+                append(" Last seen: ${target.lastSeen}.")
+            }
+        }
+        reachability is HostReachability.Offline -> when (reachability.detail) {
+            "Not running" ->
+                "Connection refused on port 7443. TailRemote does not appear to be running on this machine."
+            "Timed out" ->
+                "Timed out waiting for port 7443. The machine may be asleep, offline, or blocking port 7443."
+            "DNS unreachable" ->
+                "MagicDNS could not resolve this host. Check that Tailscale VPN and MagicDNS are active."
+            "TLS error" ->
+                "TLS certificate validation failed. Ensure HTTPS Certificates are enabled in your Tailscale Admin Console."
+            else ->
+                "Could not reach TailRemote on port 7443 (${reachability.detail}). Check that the host is awake and TailRemote is running."
+        }
+        else ->
+            "Tap Re-check to test whether TailRemote is responding on port 7443."
+    }
+
+    val cardBg = when {
+        isReady -> if (isDark) Color(0xFF064E3B) else Color(0xFFD1FAE5)
+        !isVpnActive -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    }
+    val titleColor = when {
+        isReady -> if (isDark) Color(0xFF6EE7B7) else Color(0xFF065F46)
+        !isVpnActive -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val bodyColor = when {
+        isReady -> if (isDark) Color(0xFFA7F3D0) else Color(0xFF065F46)
+        !isVpnActive -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = target.name,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!target.os.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = target.os,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = target.url.removePrefix("https://"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (target.tailnetOnline != null) {
+                    Text(
+                        text = if (target.tailnetOnline) "Tailnet status: Online" else "Tailnet status: Offline",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (target.tailnetOnline) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cardBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                            Text(
+                                text = statusTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = titleColor
+                            )
+                        }
+                        Text(
+                            text = statusDescription,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = bodyColor
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                !isVpnActive && isTailscaleAppInstalled -> {
+                    Button(onClick = {
+                        onDismiss()
+                        onOpenTailscaleApp()
+                    }) {
+                        Text("Open Tailscale")
+                    }
+                }
+                isReady -> {
+                    Button(onClick = {
+                        onDismiss()
+                        onConnect()
+                    }) {
+                        Text("Connect")
+                    }
+                }
+                else -> {
+                    Button(
+                        enabled = !isChecking,
+                        onClick = onRecheck
+                    ) {
+                        Text(if (isChecking) "Checking…" else "Re-check")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
 }

@@ -1,0 +1,3 @@
+- Tapping offline or TailRemote-not-ready hosts now opens a Host Status dialog instead of jumping into a failing fullscreen WebView
+- Shows live Tailnet and port :7443 probe status with a one-tap Re-check button (switches straight to Connect as soon as the host responds, or Open Tailscale when VPN is disconnected)
+- Includes Gradle 8.8 wrapper SHA-256 checksum verification for F-Droid
