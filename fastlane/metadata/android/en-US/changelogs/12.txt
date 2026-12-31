@@ -1,0 +1,2 @@
+- Added 6 privacy-safe Light and Dark phone screenshots to Fastlane metadata for IzzyOnDroid and F-Droid listings
+- Updated README with a 3x2 screenshot gallery showcasing Saved Hosts, Tailnet Discovery, Tailnet OAuth Sync, Viewer Settings, Remote Session Side Pill, and Remote Clipboard Editor
