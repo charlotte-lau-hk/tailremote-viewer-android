@@ -61,6 +61,12 @@ enum class ViewerOrientation(val label: String) {
     PORTRAIT("Portrait")
 }
 
+enum class AppThemeMode(val label: String) {
+    SYSTEM("System default"),
+    DARK("Dark"),
+    LIGHT("Light")
+}
+
 data class ViewerSettings(
     val keepScreenOn: Boolean = true,
     val immersiveMode: Boolean = true,
@@ -68,7 +74,8 @@ data class ViewerSettings(
     val showFloatingBar: Boolean = true,
     val resizeForKeyboard: Boolean = true,
     val biometricLock: Boolean = false,
-    val orientation: ViewerOrientation = ViewerOrientation.AUTO
+    val orientation: ViewerOrientation = ViewerOrientation.AUTO,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM
 )
 
 data class TailnetFilter(

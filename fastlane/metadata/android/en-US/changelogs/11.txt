@@ -1,0 +1,3 @@
+- Added Light, Dark, and System default theme support in Viewer Settings (saved in settings & backups, with adaptive status/navigation bars and status badges)
+- Fixed top bar subtitle to "Unofficial TailRemote Viewer • Tailscale Only"
+- Documented why TR Viewer intentionally enforces Tailscale HTTPS only (no cleartext LAN HTTP) in README

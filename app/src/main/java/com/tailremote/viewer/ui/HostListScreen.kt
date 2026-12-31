@@ -80,6 +80,7 @@ import com.tailremote.viewer.data.HostReachability
 import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailnetDevice
 import com.tailremote.viewer.data.TailnetFilter
+import com.tailremote.viewer.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,7 +150,7 @@ fun HostListScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Unofficial TailRemote • Tailscale Only",
+                            text = "Unofficial TailRemote Viewer • Tailscale Only",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -967,7 +968,7 @@ private fun TailnetDeviceCard(
                     Text(
                         text = if (device.isOnline) "Tailnet Online" else "Tailnet Offline",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (device.isOnline) Color(0xFF38BDF8) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (device.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (reachability !is HostReachability.Unknown) {
                         ReachabilityBadge(reachability)
@@ -991,6 +992,7 @@ private fun TailnetDeviceCard(
 
 @Composable
 private fun ReachabilityBadge(reachability: HostReachability) {
+    val isDark = LocalIsDarkTheme.current
     val (label, bgColor, textColor) = when (reachability) {
         HostReachability.Unknown -> Triple(
             "Tap to connect",
@@ -1004,8 +1006,8 @@ private fun ReachabilityBadge(reachability: HostReachability) {
         )
         is HostReachability.Ready -> Triple(
             "TailRemote Ready • ${reachability.latencyMs}ms",
-            Color(0xFF064E3B),
-            Color(0xFF6EE7B7)
+            if (isDark) Color(0xFF064E3B) else Color(0xFFD1FAE5),
+            if (isDark) Color(0xFF6EE7B7) else Color(0xFF065F46)
         )
         is HostReachability.Offline -> Triple(
             reachability.detail,

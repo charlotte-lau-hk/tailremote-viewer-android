@@ -211,7 +211,10 @@ class ViewerActivity : ComponentActivity() {
         })
 
         setContent {
-            TailRemoteTheme {
+            TailRemoteTheme(
+                themeMode = settings.themeMode,
+                updateSystemBars = false
+            ) {
                 ViewerScreen()
             }
         }

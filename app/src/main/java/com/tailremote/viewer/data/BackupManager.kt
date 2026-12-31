@@ -157,6 +157,7 @@ object BackupManager {
             put("resizeForKeyboard", settings.resizeForKeyboard)
             put("biometricLock", settings.biometricLock)
             put("orientation", settings.orientation.name)
+            put("themeMode", settings.themeMode.name)
         }
 
         return JSONObject().apply {
@@ -210,6 +211,9 @@ object BackupManager {
             val orientName = sObj.optString("orientation", ViewerOrientation.AUTO.name)
             val orientation = ViewerOrientation.entries.firstOrNull { it.name == orientName }
                 ?: ViewerOrientation.AUTO
+            val themeName = sObj.optString("themeMode", AppThemeMode.SYSTEM.name)
+            val themeMode = AppThemeMode.entries.firstOrNull { it.name == themeName }
+                ?: AppThemeMode.SYSTEM
             ViewerSettings(
                 keepScreenOn = sObj.optBoolean("keepScreenOn", true),
                 immersiveMode = sObj.optBoolean("immersiveMode", true),
@@ -217,7 +221,8 @@ object BackupManager {
                 showFloatingBar = sObj.optBoolean("showFloatingBar", true),
                 resizeForKeyboard = sObj.optBoolean("resizeForKeyboard", true),
                 biometricLock = sObj.optBoolean("biometricLock", false),
-                orientation = orientation
+                orientation = orientation,
+                themeMode = themeMode
             )
         } else {
             ViewerSettings()

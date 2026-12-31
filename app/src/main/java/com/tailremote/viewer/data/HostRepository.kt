@@ -123,6 +123,9 @@ class HostRepository(context: Context) {
         val orientationName = prefs.getString(KEY_ORIENTATION, ViewerOrientation.AUTO.name)
         val orientation = ViewerOrientation.entries.firstOrNull { it.name == orientationName }
             ?: ViewerOrientation.AUTO
+        val themeName = prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
+        val themeMode = AppThemeMode.entries.firstOrNull { it.name == themeName }
+            ?: AppThemeMode.SYSTEM
         return ViewerSettings(
             keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, true),
             immersiveMode = prefs.getBoolean(KEY_IMMERSIVE_MODE, true),
@@ -130,7 +133,8 @@ class HostRepository(context: Context) {
             showFloatingBar = prefs.getBoolean(KEY_SHOW_FLOATING_BAR, true),
             resizeForKeyboard = prefs.getBoolean(KEY_RESIZE_FOR_KEYBOARD, true),
             biometricLock = prefs.getBoolean(KEY_BIOMETRIC_LOCK, false),
-            orientation = orientation
+            orientation = orientation,
+            themeMode = themeMode
         )
     }
 
@@ -143,6 +147,7 @@ class HostRepository(context: Context) {
             .putBoolean(KEY_RESIZE_FOR_KEYBOARD, newSettings.resizeForKeyboard)
             .putBoolean(KEY_BIOMETRIC_LOCK, newSettings.biometricLock)
             .putString(KEY_ORIENTATION, newSettings.orientation.name)
+            .putString(KEY_THEME_MODE, newSettings.themeMode.name)
             .apply()
         _settings.value = newSettings
     }
@@ -233,6 +238,7 @@ class HostRepository(context: Context) {
         private const val KEY_RESIZE_FOR_KEYBOARD = "resize_for_keyboard"
         private const val KEY_BIOMETRIC_LOCK = "biometric_lock"
         private const val KEY_ORIENTATION = "viewer_orientation"
+        private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_AUTH_MODE = "tailscale_auth_mode"
         private const val KEY_TAILNET = "tailscale_tailnet"
         private const val KEY_FILTER_DESKTOPS = "filter_desktops_only"

@@ -15,8 +15,16 @@ A lightweight (~2.2 MB) Android viewer that opens your TailRemote hosts inside a
   - Auto-collapsing **Side-Edge Floating Pill** (draggable up/down, snaps left/right) expanding to show **Host Name**, **Tailnet FQDN**, **live Tailscale IP + latency**, **Quick Host Switcher**, **1-tap Rotate**, **Editable Two-Way Clipboard Manager**, **Reload**, and **Disconnect**
   - **Two-way Clipboard Manager + native WebView clipboard bridge:** Pull text from your Mac/PC (`GET /api/clipboard`) or phone, edit freely with Gboard, and send straight back (`POST /api/clipboard`)
   - **Remote → Phone file downloads** (including WebRTC `blob:` transfers saved straight to Android Downloads) and Android file picker for uploads
-  - **Wi-Fi ↔ 5G network-switch banner** with 1-tap reconnect, Bluetooth keyboard `Esc` forwarding, and accidental back-swipe confirmation guard
+  - **Wi-Fi ↔ 5G network-switch banner** with 1-tap reconnect, Bluetooth keyboard `Esc` forwarding, accidental back-swipe confirmation guard, and **Light / Dark / System theme** support
 - **Encrypted Backup & Restore (Google Drive / Files):** Export and restore saved hosts, per-host preferences, viewer settings, and **PBKDF2 + AES-256-GCM encrypted** Tailscale OAuth/API credentials via Android's system file picker (Google Drive or local storage) — no Google Sign-In required inside the app.
+
+## Why Tailscale HTTPS Only (No LAN / HTTP Direct Mode)?
+TailRemote's Direct Mode (LAN / private IP) serves its web UI, access token login, and WebRTC signaling over **unencrypted plain HTTP** (see [TailRemote's `SECURITY.md`](https://github.com/LewisOrton/tailremote/blob/main/SECURITY.md)). **TR Viewer** intentionally supports **Tailscale HTTPS (`https://*.ts.net`) only** and does not allow LAN / plain-IP HTTP connections:
+- **Zero cleartext traffic:** Keeps `android:usesCleartextTraffic="false"` and rejects untrusted TLS certificates, preventing access-token sniffing or WebRTC signaling MITM attacks on shared or untrusted Wi-Fi networks.
+- **Strict origin isolation:** Top-level navigation, WebRTC permissions, file downloads, and clipboard bridges stay strictly pinned to verified `https://*.ts.net` tailnet hosts.
+- **Clean FOSS security posture:** No cleartext HTTP exceptions needed in Android's Network Security Config, keeping the app straightforward to audit for GitHub / IzzyOnDroid / F-Droid users.
+
+If you need LAN-only Direct Mode on a trusted home network, use a regular browser or TailRemote's upcoming official apps.
 
 ## Download & Install
 

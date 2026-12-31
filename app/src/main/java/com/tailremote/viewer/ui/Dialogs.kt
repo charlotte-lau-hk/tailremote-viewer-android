@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.tailremote.viewer.data.AppThemeMode
 import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailscaleApiConfig
 import com.tailremote.viewer.data.TailscaleAuthMode
@@ -414,6 +415,7 @@ fun ViewerSettingsDialog(
     onClearWebViewData: () -> Unit
 ) {
     var settings by remember { mutableStateOf(currentSettings) }
+    var themeExpanded by remember { mutableStateOf(false) }
     var orientationExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -518,6 +520,42 @@ fun ViewerSettingsDialog(
                 }
 
                 HorizontalDivider()
+
+                ExposedDropdownMenuBox(
+                    expanded = themeExpanded,
+                    onExpandedChange = { themeExpanded = it },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = settings.themeMode.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Theme") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = themeExpanded)
+                        },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = themeExpanded,
+                        onDismissRequest = { themeExpanded = false }
+                    ) {
+                        AppThemeMode.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    settings = settings.copy(themeMode = option)
+                                    onUpdateSettings(settings)
+                                    themeExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
 
                 ExposedDropdownMenuBox(
                     expanded = orientationExpanded,
