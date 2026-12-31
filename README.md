@@ -4,6 +4,11 @@
 
 A lightweight (~2.2 MB) Android viewer that opens your TailRemote hosts inside an **isolated Android System WebView** (Chromium engine) with **zero Chrome profile**, **zero trackers**, and **strict Tailscale HTTPS (`*.ts.net`) enforcement**.
 
+## Screenshots
+| Saved Hosts (Dark) | Tailnet Discovery (Light) | Viewer Settings (Light) | Remote Session & Side Pill |
+| :---: | :---: | :---: | :---: |
+| <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="190" alt="Saved Hosts Dark Theme" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="190" alt="Tailnet Discovery Light Theme" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="190" alt="Viewer Settings Light Theme" /> | <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="190" alt="Remote Session Side-Edge Floating Pill" /> |
+
 ## Features
 - **Isolated Chromium engine (no Chrome profile):** Runs on Android System WebView completely isolated from Google Chrome (no Google account, bookmarks, tabs, history, or address bar). TailRemote's own UI preferences (`localStorage` / cookies) persist only inside this app's private sandbox, with a one-tap **Clear Isolated WebView Data** button in settings.
 - **Two-tab home screen (`Saved` & `Tailnet`):**
