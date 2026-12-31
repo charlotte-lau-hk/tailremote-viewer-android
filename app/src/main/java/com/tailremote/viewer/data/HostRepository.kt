@@ -33,13 +33,16 @@ class HostRepository(context: Context) {
                     val obj = arr.getJSONObject(i)
                     val url = obj.optString("url")
                     if (url.isNotBlank()) {
+                        val orientRaw = obj.optString("preferredOrientation", "")
+                        val prefOrientation = ViewerOrientation.entries.firstOrNull { it.name == orientRaw }
                         add(
                             SavedHost(
                                 id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
                                 name = obj.optString("name").ifBlank { TailscaleUrlValidator.defaultDisplayName(url) },
                                 url = url,
                                 pinned = obj.optBoolean("pinned", false),
-                                lastConnectedAt = obj.optLong("lastConnectedAt", 0L)
+                                lastConnectedAt = obj.optLong("lastConnectedAt", 0L),
+                                preferredOrientation = prefOrientation
                             )
                         )
                     }
@@ -65,11 +68,18 @@ class HostRepository(context: Context) {
                     put("url", host.url)
                     put("pinned", host.pinned)
                     put("lastConnectedAt", host.lastConnectedAt)
+                    if (host.preferredOrientation != null) {
+                        put("preferredOrientation", host.preferredOrientation.name)
+                    }
                 }
             )
         }
         prefs.edit().putString(KEY_HOSTS, arr.toString()).apply()
         _savedHosts.value = sorted
+    }
+
+    fun findHostByUrl(url: String): SavedHost? {
+        return _savedHosts.value.firstOrNull { it.url.equals(url, ignoreCase = true) }
     }
 
     fun upsertHost(host: SavedHost) {
@@ -118,6 +128,8 @@ class HostRepository(context: Context) {
             immersiveMode = prefs.getBoolean(KEY_IMMERSIVE_MODE, true),
             confirmOnBack = prefs.getBoolean(KEY_CONFIRM_BACK, true),
             showFloatingBar = prefs.getBoolean(KEY_SHOW_FLOATING_BAR, true),
+            resizeForKeyboard = prefs.getBoolean(KEY_RESIZE_FOR_KEYBOARD, true),
+            biometricLock = prefs.getBoolean(KEY_BIOMETRIC_LOCK, false),
             orientation = orientation
         )
     }
@@ -128,6 +140,8 @@ class HostRepository(context: Context) {
             .putBoolean(KEY_IMMERSIVE_MODE, newSettings.immersiveMode)
             .putBoolean(KEY_CONFIRM_BACK, newSettings.confirmOnBack)
             .putBoolean(KEY_SHOW_FLOATING_BAR, newSettings.showFloatingBar)
+            .putBoolean(KEY_RESIZE_FOR_KEYBOARD, newSettings.resizeForKeyboard)
+            .putBoolean(KEY_BIOMETRIC_LOCK, newSettings.biometricLock)
             .putString(KEY_ORIENTATION, newSettings.orientation.name)
             .apply()
         _settings.value = newSettings
@@ -175,7 +189,8 @@ class HostRepository(context: Context) {
                 merged[idx] = existing.copy(
                     name = incoming.name,
                     pinned = existing.pinned || incoming.pinned,
-                    lastConnectedAt = maxOf(existing.lastConnectedAt, incoming.lastConnectedAt)
+                    lastConnectedAt = maxOf(existing.lastConnectedAt, incoming.lastConnectedAt),
+                    preferredOrientation = incoming.preferredOrientation ?: existing.preferredOrientation
                 )
             } else {
                 merged.add(incoming)
@@ -213,6 +228,8 @@ class HostRepository(context: Context) {
         private const val KEY_IMMERSIVE_MODE = "immersive_mode"
         private const val KEY_CONFIRM_BACK = "confirm_on_back"
         private const val KEY_SHOW_FLOATING_BAR = "show_floating_bar"
+        private const val KEY_RESIZE_FOR_KEYBOARD = "resize_for_keyboard"
+        private const val KEY_BIOMETRIC_LOCK = "biometric_lock"
         private const val KEY_ORIENTATION = "viewer_orientation"
         private const val KEY_AUTH_MODE = "tailscale_auth_mode"
         private const val KEY_TAILNET = "tailscale_tailnet"

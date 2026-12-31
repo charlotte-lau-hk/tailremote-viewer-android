@@ -142,6 +142,9 @@ object BackupManager {
                     put("url", host.url)
                     put("pinned", host.pinned)
                     put("lastConnectedAt", host.lastConnectedAt)
+                    if (host.preferredOrientation != null) {
+                        put("preferredOrientation", host.preferredOrientation.name)
+                    }
                 }
             )
         }
@@ -151,6 +154,8 @@ object BackupManager {
             put("immersiveMode", settings.immersiveMode)
             put("confirmOnBack", settings.confirmOnBack)
             put("showFloatingBar", settings.showFloatingBar)
+            put("resizeForKeyboard", settings.resizeForKeyboard)
+            put("biometricLock", settings.biometricLock)
             put("orientation", settings.orientation.name)
         }
 
@@ -184,12 +189,15 @@ object BackupManager {
                         val name = item.optString("name").ifBlank {
                             TailscaleUrlValidator.defaultDisplayName(validated.normalizedUrl)
                         }
+                        val prefOrientName = item.optString("preferredOrientation", "")
+                        val prefOrient = ViewerOrientation.entries.firstOrNull { it.name == prefOrientName }
                         add(
                             SavedHost(
                                 name = name,
                                 url = validated.normalizedUrl,
                                 pinned = item.optBoolean("pinned", false),
-                                lastConnectedAt = item.optLong("lastConnectedAt", 0L)
+                                lastConnectedAt = item.optLong("lastConnectedAt", 0L),
+                                preferredOrientation = prefOrient
                             )
                         )
                     }
@@ -207,6 +215,8 @@ object BackupManager {
                 immersiveMode = sObj.optBoolean("immersiveMode", true),
                 confirmOnBack = sObj.optBoolean("confirmOnBack", true),
                 showFloatingBar = sObj.optBoolean("showFloatingBar", true),
+                resizeForKeyboard = sObj.optBoolean("resizeForKeyboard", true),
+                biometricLock = sObj.optBoolean("biometricLock", false),
                 orientation = orientation
             )
         } else {

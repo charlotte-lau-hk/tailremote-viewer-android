@@ -139,16 +139,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveHost(existingId: String?, name: String, rawUrl: String): String? {
+    fun saveHost(
+        existingId: String?,
+        name: String,
+        rawUrl: String,
+        preferredOrientation: com.tailremote.viewer.data.ViewerOrientation? = null
+    ): String? {
         return when (val result = TailscaleUrlValidator.normalizeAndValidate(rawUrl)) {
             is TailscaleUrlValidator.ValidationResult.Invalid -> result.message
             is TailscaleUrlValidator.ValidationResult.Valid -> {
                 val finalName = name.trim().ifBlank { TailscaleUrlValidator.defaultDisplayName(result.normalizedUrl) }
                 val existing = existingId?.let { id -> savedHosts.value.firstOrNull { it.id == id } }
                 val host = if (existing != null) {
-                    existing.copy(name = finalName, url = result.normalizedUrl)
+                    existing.copy(
+                        name = finalName,
+                        url = result.normalizedUrl,
+                        preferredOrientation = preferredOrientation
+                    )
                 } else {
-                    SavedHost(name = finalName, url = result.normalizedUrl)
+                    SavedHost(
+                        name = finalName,
+                        url = result.normalizedUrl,
+                        preferredOrientation = preferredOrientation
+                    )
                 }
                 repository.upsertHost(host)
                 probeUrls(listOf(host.url))

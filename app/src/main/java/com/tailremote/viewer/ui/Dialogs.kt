@@ -41,15 +41,18 @@ import com.tailremote.viewer.data.TailscaleUrlValidator
 import com.tailremote.viewer.data.ViewerOrientation
 import com.tailremote.viewer.data.ViewerSettings
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditHostDialog(
     initialHost: SavedHost?,
     initialUrlOverride: String? = null,
     onDismiss: () -> Unit,
-    onSave: (name: String, rawUrl: String, connectImmediately: Boolean) -> String?
+    onSave: (name: String, rawUrl: String, preferredOrientation: ViewerOrientation?, connectImmediately: Boolean) -> String?
 ) {
     var name by remember { mutableStateOf(initialHost?.name.orEmpty()) }
     var rawUrl by remember { mutableStateOf(initialUrlOverride ?: initialHost?.url.orEmpty()) }
+    var preferredOrientation by remember { mutableStateOf(initialHost?.preferredOrientation) }
+    var orientationExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val preview = remember(rawUrl) {
@@ -93,6 +96,48 @@ fun AddEditHostDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                ExposedDropdownMenuBox(
+                    expanded = orientationExpanded,
+                    onExpandedChange = { orientationExpanded = it },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = preferredOrientation?.label ?: "Global default",
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Host Orientation") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = orientationExpanded)
+                        },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = orientationExpanded,
+                        onDismissRequest = { orientationExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Global default") },
+                            onClick = {
+                                preferredOrientation = null
+                                orientationExpanded = false
+                            }
+                        )
+                        ViewerOrientation.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    preferredOrientation = option
+                                    orientationExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -100,7 +145,7 @@ fun AddEditHostDialog(
                 if (initialHost == null) {
                     OutlinedButton(
                         onClick = {
-                            val err = onSave(name, rawUrl, false)
+                            val err = onSave(name, rawUrl, preferredOrientation, false)
                             if (err != null) errorMessage = err else onDismiss()
                         }
                     ) {
@@ -108,7 +153,7 @@ fun AddEditHostDialog(
                     }
                     Button(
                         onClick = {
-                            val err = onSave(name, rawUrl, true)
+                            val err = onSave(name, rawUrl, preferredOrientation, true)
                             if (err != null) errorMessage = err else onDismiss()
                         }
                     ) {
@@ -117,7 +162,7 @@ fun AddEditHostDialog(
                 } else {
                     Button(
                         onClick = {
-                            val err = onSave(name, rawUrl, false)
+                            val err = onSave(name, rawUrl, preferredOrientation, false)
                             if (err != null) errorMessage = err else onDismiss()
                         }
                     ) {
@@ -357,6 +402,7 @@ fun TailnetSyncDialog(
 @Composable
 fun ViewerSettingsDialog(
     currentSettings: ViewerSettings,
+    isBiometricAvailable: Boolean,
     onDismiss: () -> Unit,
     onUpdateSettings: (ViewerSettings) -> Unit,
     onOpenExportBackup: () -> Unit,
@@ -393,6 +439,15 @@ fun ViewerSettingsDialog(
                     }
                 )
                 SettingToggleRow(
+                    title = "Resize screen for keyboard",
+                    subtitle = "Shrink remote view above Gboard so nothing is covered",
+                    checked = settings.resizeForKeyboard,
+                    onCheckedChange = {
+                        settings = settings.copy(resizeForKeyboard = it)
+                        onUpdateSettings(settings)
+                    }
+                )
+                SettingToggleRow(
                     title = "Confirm before disconnect",
                     subtitle = "Prevent accidental back-swipes from closing a session",
                     checked = settings.confirmOnBack,
@@ -410,6 +465,17 @@ fun ViewerSettingsDialog(
                         onUpdateSettings(settings)
                     }
                 )
+                if (isBiometricAvailable) {
+                    SettingToggleRow(
+                        title = "Biometric / PIN app lock",
+                        subtitle = "Require fingerprint, face, or device PIN to open app",
+                        checked = settings.biometricLock,
+                        onCheckedChange = {
+                            settings = settings.copy(biometricLock = it)
+                            onUpdateSettings(settings)
+                        }
+                    )
+                }
 
                 HorizontalDivider()
 

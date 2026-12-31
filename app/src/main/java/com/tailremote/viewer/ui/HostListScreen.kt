@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
@@ -80,11 +81,13 @@ import com.tailremote.viewer.data.TailnetFilter
 fun HostListScreen(
     viewModel: MainViewModel,
     isTailscaleAppInstalled: Boolean,
+    isBiometricAvailable: Boolean,
     pendingScannedUrl: String?,
     onConsumeScannedUrl: () -> Unit,
     onConnect: (url: String, name: String) -> Unit,
     onScanQr: () -> Unit,
     onOpenTailscaleApp: () -> Unit,
+    onPinHomeShortcut: (SavedHost) -> Unit,
     onRequestExportBackup: (includeCredentials: Boolean, passphrase: String?) -> Unit,
     onRequestImportBackup: () -> Unit
 ) {
@@ -297,6 +300,7 @@ fun HostListScreen(
                         reachability = reachability[host.url] ?: HostReachability.Unknown,
                         onConnect = { onConnect(host.url, host.name) },
                         onTogglePin = { viewModel.togglePin(host.id) },
+                        onAddToHomeScreen = { onPinHomeShortcut(host) },
                         onEdit = {
                             editingHost = host
                             showAddDialog = true
@@ -593,8 +597,8 @@ fun HostListScreen(
                 editingHost = null
                 if (pendingScannedUrl != null) onConsumeScannedUrl()
             },
-            onSave = { name, rawUrl, connectImmediately ->
-                val error = viewModel.saveHost(editingHost?.id, name, rawUrl)
+            onSave = { name, rawUrl, preferredOrientation, connectImmediately ->
+                val error = viewModel.saveHost(editingHost?.id, name, rawUrl, preferredOrientation)
                 if (error == null && connectImmediately) {
                     val normalized = com.tailremote.viewer.data.TailscaleUrlValidator.normalizeAndValidate(rawUrl)
                     if (normalized is com.tailremote.viewer.data.TailscaleUrlValidator.ValidationResult.Valid) {
@@ -621,6 +625,7 @@ fun HostListScreen(
     if (showSettingsDialog) {
         ViewerSettingsDialog(
             currentSettings = settings,
+            isBiometricAvailable = isBiometricAvailable,
             onDismiss = { showSettingsDialog = false },
             onUpdateSettings = { viewModel.updateSettings(it) },
             onOpenExportBackup = { showExportDialog = true },
@@ -675,6 +680,7 @@ private fun SavedHostCard(
     reachability: HostReachability,
     onConnect: () -> Unit,
     onTogglePin: () -> Unit,
+    onAddToHomeScreen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -748,7 +754,26 @@ private fun SavedHostCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                ReachabilityBadge(reachability)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ReachabilityBadge(reachability)
+                    val prefOrient = host.preferredOrientation
+                    if (prefOrient != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = prefOrient.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             Box {
@@ -765,6 +790,14 @@ private fun SavedHostCard(
                         onClick = {
                             menuExpanded = false
                             onTogglePin()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add to Home screen") },
+                        leadingIcon = { Icon(Icons.Rounded.AddToHomeScreen, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToHomeScreen()
                         }
                     )
                     DropdownMenuItem(

@@ -1,19 +1,29 @@
 package com.tailremote.viewer.viewer
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -47,38 +57,52 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiFind
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,35 +117,47 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import java.net.Inet4Address
-import java.net.InetAddress
-import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import com.tailremote.viewer.TailRemoteApp
+import com.tailremote.viewer.data.HostReachability
+import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailscaleApiClient
 import com.tailremote.viewer.data.TailscaleUrlValidator
 import com.tailremote.viewer.data.ViewerOrientation
 import com.tailremote.viewer.data.ViewerSettings
 import com.tailremote.viewer.ui.theme.TailRemoteTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.InetAddress
+import kotlin.math.roundToInt
 
 class ViewerActivity : ComponentActivity() {
 
     private var webView: WebView? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private val apiClient = TailscaleApiClient()
 
-    private var targetUrl: String = ""
-    private var hostName: String = ""
+    private var targetUrl by mutableStateOf("")
+    private var hostName by mutableStateOf("")
     private var settings: ViewerSettings = ViewerSettings()
 
     private var isLoading by mutableStateOf(true)
     private var errorTitle by mutableStateOf<String?>(null)
     private var errorDetail by mutableStateOf<String?>(null)
     private var showSessionMenu by mutableStateOf(false)
+    private var showClipboardEditor by mutableStateOf(false)
+    private var showNetworkChangedBanner by mutableStateOf(false)
+
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastObservedNetwork: Network? = null
 
     private val openMultipleFilesLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -156,16 +192,20 @@ class ViewerActivity : ComponentActivity() {
         settings = repo.settings.value
         repo.markConnected(targetUrl)
 
-        applyWindowPreferences()
+        val hostOverrideOrientation = repo.findHostByUrl(targetUrl)?.preferredOrientation
+        applyWindowPreferences(hostOverrideOrientation ?: settings.orientation)
+        registerNetworkSwitchWatcher()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (errorTitle != null) {
-                    finish()
-                } else if (settings.confirmOnBack) {
-                    showSessionMenu = true
-                } else {
-                    finish()
+                when {
+                    showClipboardEditor -> {
+                        showClipboardEditor = false
+                        if (settings.immersiveMode) applyImmersiveMode()
+                    }
+                    errorTitle != null -> finish()
+                    settings.confirmOnBack -> showSessionMenu = true
+                    else -> finish()
                 }
             }
         })
@@ -177,10 +217,11 @@ class ViewerActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE &&
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
             errorTitle == null &&
             !showSessionMenu &&
+            !showClipboardEditor &&
             !isLoading
         ) {
             val wv = webView
@@ -193,7 +234,7 @@ class ViewerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && settings.immersiveMode) {
+        if (hasFocus && settings.immersiveMode && !showClipboardEditor) {
             applyImmersiveMode()
         }
     }
@@ -201,7 +242,7 @@ class ViewerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
-        if (settings.immersiveMode) {
+        if (settings.immersiveMode && !showClipboardEditor) {
             applyImmersiveMode()
         }
     }
@@ -213,12 +254,14 @@ class ViewerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkSwitchWatcher()
         filePathCallback?.onReceiveValue(emptyArray())
         filePathCallback = null
         CookieManager.getInstance().flush()
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
+            wv.removeJavascriptInterface(JS_BRIDGE_NAME)
             wv.webChromeClient = null
             wv.destroy()
         }
@@ -226,8 +269,39 @@ class ViewerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun applyWindowPreferences() {
-        WindowCompat.setDecorFitsSystemWindows(window, !settings.immersiveMode)
+    private fun registerNetworkSwitchWatcher() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        connectivityManager = cm
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val previous = lastObservedNetwork
+                lastObservedNetwork = network
+                if (previous != null && previous != network && !isLoading && errorTitle == null) {
+                    runOnUiThread {
+                        showNetworkChangedBanner = true
+                    }
+                }
+            }
+        }
+        networkCallback = callback
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching { cm.registerNetworkCallback(request, callback) }
+    }
+
+    private fun unregisterNetworkSwitchWatcher() {
+        val cm = connectivityManager
+        val cb = networkCallback
+        if (cm != null && cb != null) {
+            runCatching { cm.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
+        connectivityManager = null
+    }
+
+    private fun applyWindowPreferences(effectiveOrientation: ViewerOrientation) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         if (settings.keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -235,14 +309,29 @@ class ViewerActivity : ComponentActivity() {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
-        requestedOrientation = when (settings.orientation) {
+        applyOrientation(effectiveOrientation)
+
+        if (settings.immersiveMode) {
+            applyImmersiveMode()
+        }
+    }
+
+    private fun applyOrientation(orientation: ViewerOrientation) {
+        requestedOrientation = when (orientation) {
             ViewerOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             ViewerOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             ViewerOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
+    }
 
-        if (settings.immersiveMode) {
-            applyImmersiveMode()
+    private fun toggleOrientationQuick() {
+        val currentlyLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (currentlyLandscape) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            Toast.makeText(this, "Locked to Portrait", Toast.LENGTH_SHORT).show()
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            Toast.makeText(this, "Locked to Landscape", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -250,6 +339,153 @@ class ViewerActivity : ComponentActivity() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun switchToHost(host: SavedHost) {
+        val validation = TailscaleUrlValidator.normalizeAndValidate(host.url)
+        if (validation !is TailscaleUrlValidator.ValidationResult.Valid) return
+
+        val repo = (application as TailRemoteApp).repository
+        targetUrl = validation.normalizedUrl
+        hostName = host.name
+        repo.markConnected(targetUrl)
+
+        applyOrientation(host.preferredOrientation ?: settings.orientation)
+        showNetworkChangedBanner = false
+        errorTitle = null
+        errorDetail = null
+        isLoading = true
+        webView?.loadUrl(targetUrl)
+    }
+
+    private fun readLocalClipboardText(): String {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+        val clip = cm.primaryClip ?: return ""
+        if (clip.itemCount == 0) return ""
+        return clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+    }
+
+    private fun writeLocalClipboardText(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("TailRemote", text))
+    }
+
+    private inner class TailRemoteNativeBridge {
+        private fun isTrustedOrigin(): Boolean {
+            val currentUrl = runOnMainSync { webView?.url } ?: return false
+            return TailscaleUrlValidator.isAllowedTailscaleUri(Uri.parse(currentUrl))
+        }
+
+        @JavascriptInterface
+        fun readClipboardText(): String {
+            if (!isTrustedOrigin()) return ""
+            return runOnMainSync { readLocalClipboardText() }.orEmpty()
+        }
+
+        @JavascriptInterface
+        fun writeClipboardText(text: String?) {
+            if (!isTrustedOrigin() || text == null) return
+            runOnUiThread { writeLocalClipboardText(text) }
+        }
+
+        @JavascriptInterface
+        fun saveBase64Download(filename: String?, mimeType: String?, base64Data: String?) {
+            if (!isTrustedOrigin() || base64Data.isNullOrBlank()) return
+            lifecycleScope.launch {
+                val res = DownloadHelper.saveBase64ToDownloads(
+                    context = this@ViewerActivity,
+                    rawFilename = filename.orEmpty(),
+                    mimeType = mimeType,
+                    base64Data = base64Data
+                )
+                res.onSuccess { savedName ->
+                    Toast.makeText(this@ViewerActivity, "Saved $savedName to Downloads", Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@ViewerActivity, "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        private fun <T> runOnMainSync(block: () -> T): T? {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                return block()
+            }
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var result: T? = null
+            runOnUiThread {
+                try {
+                    result = block()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            return result
+        }
+    }
+
+    private fun injectClipboardShim(view: WebView?) {
+        if (view == null) return
+        val currentUrl = view.url ?: return
+        if (!TailscaleUrlValidator.isAllowedTailscaleUri(Uri.parse(currentUrl))) return
+
+        val script = """
+            (function() {
+              if (window.__tailremoteClipboardShimInstalled || !window.$JS_BRIDGE_NAME) return;
+              window.__tailremoteClipboardShimInstalled = true;
+              const nativeBridge = window.$JS_BRIDGE_NAME;
+              const existing = navigator.clipboard || {};
+              const origReadText = existing.readText ? existing.readText.bind(existing) : null;
+              const origWriteText = existing.writeText ? existing.writeText.bind(existing) : null;
+              const origRead = existing.read ? existing.read.bind(existing) : null;
+
+              const shim = {
+                readText: async () => {
+                  try {
+                    if (origReadText) return await origReadText();
+                  } catch (_) {}
+                  return String(nativeBridge.readClipboardText() || '');
+                },
+                writeText: async (text) => {
+                  try {
+                    if (origWriteText) {
+                      await origWriteText(String(text ?? ''));
+                      return;
+                    }
+                  } catch (_) {}
+                  nativeBridge.writeClipboardText(String(text ?? ''));
+                },
+                read: async () => {
+                  try {
+                    if (origRead) return await origRead();
+                  } catch (_) {}
+                  const txt = String(nativeBridge.readClipboardText() || '');
+                  if (!txt) return [];
+                  return [{
+                    types: ['text/plain'],
+                    getType: async () => new Blob([txt], { type: 'text/plain' })
+                  }];
+                },
+                write: existing.write ? existing.write.bind(existing) : async () => {}
+              };
+
+              try {
+                Object.defineProperty(navigator, 'clipboard', {
+                  configurable: true,
+                  get: () => shim
+                });
+              } catch (_) {
+                try {
+                  if (navigator.clipboard) {
+                    navigator.clipboard.readText = shim.readText;
+                    navigator.clipboard.writeText = shim.writeText;
+                    navigator.clipboard.read = shim.read;
+                  }
+                } catch (_) {}
+              }
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(script, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -266,15 +502,16 @@ class ViewerActivity : ComponentActivity() {
             overScrollMode = View.OVER_SCROLL_NEVER
         }
 
-        // Cookies & WebStorage remain strictly inside this app's sandbox (never shared with Chrome)
-        // so TailRemote UI preferences persist cleanly without any Chrome profile.
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(wv, false)
 
+        wv.addJavascriptInterface(TailRemoteNativeBridge(), JS_BRIDGE_NAME)
+
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            @Suppress("DEPRECATION")
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
@@ -288,6 +525,48 @@ class ViewerActivity : ComponentActivity() {
             allowFileAccess = false
             allowContentAccess = true
             cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        wv.setDownloadListener { url, _, contentDisposition, mimetype, _ ->
+            val guessedName = URLUtil.guessFileName(url, contentDisposition, mimetype)
+            if (url.startsWith("blob:", ignoreCase = true)) {
+                val safeUrl = JSONObject.quote(url)
+                val safeName = JSONObject.quote(guessedName)
+                val safeMime = JSONObject.quote(mimetype ?: "application/octet-stream")
+                val js = """
+                    (async () => {
+                      try {
+                        const res = await fetch($safeUrl);
+                        const blob = await res.blob();
+                        const reader = new FileReader();
+                        reader.onloadend = () => {
+                          if (window.$JS_BRIDGE_NAME && typeof reader.result === 'string') {
+                            window.$JS_BRIDGE_NAME.saveBase64Download($safeName, blob.type || $safeMime, reader.result);
+                          }
+                        };
+                        reader.readAsDataURL(blob);
+                      } catch (_) {}
+                    })();
+                """.trimIndent()
+                wv.evaluateJavascript(js, null)
+            } else if (TailscaleUrlValidator.isAllowedTailscaleUri(Uri.parse(url))) {
+                Toast.makeText(this@ViewerActivity, "Downloading $guessedName…", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val result = DownloadHelper.downloadTailscaleUrl(
+                        context = this@ViewerActivity,
+                        url = url,
+                        contentDisposition = contentDisposition,
+                        mimeType = mimetype
+                    )
+                    result.onSuccess { savedName ->
+                        Toast.makeText(this@ViewerActivity, "Saved $savedName to Downloads", Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(this@ViewerActivity, "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } else {
+                Toast.makeText(this@ViewerActivity, "Blocked non-Tailscale download.", Toast.LENGTH_SHORT).show()
+            }
         }
 
         wv.webViewClient = object : WebViewClient() {
@@ -314,6 +593,7 @@ class ViewerActivity : ComponentActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 isLoading = false
+                injectClipboardShim(view)
                 view?.requestFocus()
             }
 
@@ -346,7 +626,6 @@ class ViewerActivity : ComponentActivity() {
                 handler: SslErrorHandler,
                 error: SslError
             ) {
-                // Strictly enforce valid Tailscale HTTPS certificates.
                 handler.cancel()
                 isLoading = false
                 errorTitle = "HTTPS certificate error"
@@ -405,6 +684,7 @@ class ViewerActivity : ComponentActivity() {
     }
 
     private fun reloadViewer() {
+        showNetworkChangedBanner = false
         errorTitle = null
         errorDetail = null
         isLoading = true
@@ -422,10 +702,23 @@ class ViewerActivity : ComponentActivity() {
 
     @Composable
     private fun ViewerScreen() {
+        val repo = (application as TailRemoteApp).repository
+        val savedHosts by repo.savedHosts.collectAsState()
+
+        val imeModifier = if (settings.resizeForKeyboard) Modifier.imePadding() else Modifier
+
+        LaunchedEffect(showNetworkChangedBanner) {
+            if (showNetworkChangedBanner) {
+                delay(8000L)
+                showNetworkChangedBanner = false
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(androidx.compose.ui.graphics.Color.Black)
+                .then(imeModifier)
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -439,9 +732,78 @@ class ViewerActivity : ComponentActivity() {
                 FloatingSessionPill(
                     hostName = hostName,
                     tailnetFqdn = tailnetFqdn,
+                    currentUrl = targetUrl,
+                    otherHosts = savedHosts.filterNot { it.url.equals(targetUrl, ignoreCase = true) },
+                    onSwitchHost = { switchToHost(it) },
+                    onOpenClipboard = { showClipboardEditor = true },
+                    onRotate = { toggleOrientationQuick() },
                     onReload = { reloadViewer() },
                     onDisconnect = { finish() }
                 )
+            }
+
+            // Network switch banner (Wi-Fi <-> 5G)
+            AnimatedVisibility(
+                visible = showNetworkChangedBanner && !isLoading && errorTitle == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp, start = 16.dp, end = 16.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = androidx.compose.ui.graphics.Color(0xEB0F172A),
+                    border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x8838BDF8)),
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WifiFind,
+                            contentDescription = null,
+                            tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Network changed",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = androidx.compose.ui.graphics.Color(0xFFF8FAFC)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = androidx.compose.ui.graphics.Color(0xFF0284C7),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { reloadViewer() }
+                        ) {
+                            Text(
+                                text = "Reconnect",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .clickable { showNetworkChangedBanner = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss",
+                                tint = androidx.compose.ui.graphics.Color(0xFF94A3B8),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             if (isLoading && errorTitle == null) {
@@ -544,6 +906,17 @@ class ViewerActivity : ComponentActivity() {
                 }
             }
 
+            if (showClipboardEditor) {
+                ClipboardEditorDialog(
+                    hostName = hostName,
+                    currentUrl = targetUrl,
+                    onDismiss = {
+                        showClipboardEditor = false
+                        if (settings.immersiveMode) applyImmersiveMode()
+                    }
+                )
+            }
+
             if (showSessionMenu) {
                 AlertDialog(
                     onDismissRequest = {
@@ -601,22 +974,175 @@ class ViewerActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun ClipboardEditorDialog(
+        hostName: String,
+        currentUrl: String,
+        onDismiss: () -> Unit
+    ) {
+        val scope = rememberCoroutineScope()
+        var text by remember { mutableStateOf(readLocalClipboardText()) }
+        var statusMsg by remember { mutableStateOf<String?>(null) }
+        var isError by remember { mutableStateOf(false) }
+        var isBusy by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Remote Clipboard") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = {
+                                text = readLocalClipboardText()
+                                isError = false
+                                statusMsg = if (text.isEmpty()) "Phone clipboard is empty." else "Loaded from phone clipboard."
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Phone", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = {
+                                isBusy = true
+                                isError = false
+                                statusMsg = "Reading $hostName clipboard…"
+                                scope.launch {
+                                    val res = apiClient.fetchRemoteClipboard(currentUrl)
+                                    isBusy = false
+                                    res.onSuccess { remoteText ->
+                                        text = remoteText
+                                        isError = false
+                                        statusMsg = if (remoteText.isEmpty()) {
+                                            "Remote clipboard is empty."
+                                        } else {
+                                            "Loaded from $hostName."
+                                        }
+                                    }.onFailure { err ->
+                                        isError = true
+                                        statusMsg = err.message ?: "Failed to read remote clipboard."
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Pull Remote", maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = {
+                            text = it
+                            statusMsg = null
+                        },
+                        label = { Text("Edit text before sending or copying") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = statusMsg ?: "${text.length} chars",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (text.isNotEmpty()) {
+                            TextButton(onClick = { text = ""; statusMsg = null }) {
+                                Text("Clear")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !isBusy && text.isNotEmpty(),
+                        onClick = {
+                            writeLocalClipboardText(text)
+                            Toast.makeText(this@ViewerActivity, "Copied to phone clipboard", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        }
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Phone", maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        enabled = !isBusy && text.isNotEmpty(),
+                        onClick = {
+                            isBusy = true
+                            isError = false
+                            statusMsg = "Sending to $hostName…"
+                            scope.launch {
+                                writeLocalClipboardText(text)
+                                val res = apiClient.pushRemoteClipboard(currentUrl, text)
+                                isBusy = false
+                                res.onSuccess {
+                                    Toast.makeText(
+                                        this@ViewerActivity,
+                                        "Sent to $hostName clipboard (press Cmd/Ctrl+V)",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    onDismiss()
+                                }.onFailure { err ->
+                                    isError = true
+                                    statusMsg = err.message ?: "Could not send to remote clipboard."
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Send", maxLines = 1, softWrap = false)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    @Composable
     private fun FloatingSessionPill(
         hostName: String,
         tailnetFqdn: String,
+        currentUrl: String,
+        otherHosts: List<SavedHost>,
+        onSwitchHost: (SavedHost) -> Unit,
+        onOpenClipboard: () -> Unit,
+        onRotate: () -> Unit,
         onReload: () -> Unit,
         onDisconnect: () -> Unit
     ) {
         var isExpanded by remember { mutableStateOf(true) }
+        var showHostSwitcher by remember { mutableStateOf(false) }
         var dockedRight by remember { mutableStateOf(true) }
         var interactionTick by remember { mutableIntStateOf(0) }
         var resolvedIp by remember(tailnetFqdn) { mutableStateOf<String?>(null) }
+        var latencyMs by remember(currentUrl) { mutableStateOf<Long?>(null) }
 
         val density = LocalDensity.current
         var topOffsetPx by remember { mutableFloatStateOf(with(density) { 88.dp.toPx() }) }
         var dockHeightPx by remember { mutableIntStateOf(with(density) { 56.dp.toPx() }.roundToInt()) }
 
-        // Resolve Tailscale MagicDNS IP (preferring IPv4 100.x.y.z) in background
         LaunchedEffect(tailnetFqdn) {
             if (tailnetFqdn.isBlank()) return@LaunchedEffect
             resolvedIp = withContext(Dispatchers.IO) {
@@ -628,9 +1154,20 @@ class ViewerActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(isExpanded, interactionTick) {
+        // Refresh live latency whenever the pill opens or host changes
+        LaunchedEffect(currentUrl, isExpanded) {
+            if (isExpanded && currentUrl.isNotBlank()) {
+                val probe = apiClient.probeTailRemote(currentUrl)
+                if (probe is HostReachability.Ready) {
+                    latencyMs = probe.latencyMs
+                }
+            }
+        }
+
+        LaunchedEffect(isExpanded, showHostSwitcher, interactionTick) {
             if (isExpanded) {
-                delay(4000L)
+                delay(if (showHostSwitcher) 8000L else 4500L)
+                showHostSwitcher = false
                 isExpanded = false
             }
         }
@@ -680,6 +1217,7 @@ class ViewerActivity : ComponentActivity() {
                             .clip(handleShape)
                             .clickable {
                                 isExpanded = !isExpanded
+                                if (!isExpanded) showHostSwitcher = false
                                 interactionTick++
                             }
                             .pointerInput(containerWidthPx, minTopPx, maxTopPx) {
@@ -735,22 +1273,29 @@ class ViewerActivity : ComponentActivity() {
                     ) {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = androidx.compose.ui.graphics.Color(0xE60F172A),
+                            color = androidx.compose.ui.graphics.Color(0xEB0F172A),
                             border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x6638BDF8)),
                             shadowElevation = 8.dp,
-                            modifier = Modifier.width(236.dp)
+                            modifier = Modifier.width(248.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                // Header row: Host name + quick host switcher + collapse chevron
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = otherHosts.isNotEmpty()) {
+                                                showHostSwitcher = !showHostSwitcher
+                                                interactionTick++
+                                            },
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
@@ -766,14 +1311,26 @@ class ViewerActivity : ComponentActivity() {
                                             color = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
+                                        if (otherHosts.isNotEmpty()) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwapHoriz,
+                                                contentDescription = "Switch host",
+                                                tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(CircleShape)
-                                            .clickable { isExpanded = false },
+                                            .clickable {
+                                                showHostSwitcher = false
+                                                isExpanded = false
+                                            },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -785,6 +1342,7 @@ class ViewerActivity : ComponentActivity() {
                                     }
                                 }
 
+                                // Tailnet FQDN + IP + Live Latency
                                 if (tailnetFqdn.isNotBlank()) {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
@@ -794,10 +1352,18 @@ class ViewerActivity : ComponentActivity() {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        val ip = resolvedIp
-                                        if (!ip.isNullOrBlank()) {
+                                        val metaLine = buildString {
+                                            val ip = resolvedIp
+                                            if (!ip.isNullOrBlank()) append(ip)
+                                            val ms = latencyMs
+                                            if (ms != null) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append("${ms}ms")
+                                            }
+                                        }
+                                        if (metaLine.isNotEmpty()) {
                                             Text(
-                                                text = ip,
+                                                text = metaLine,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = androidx.compose.ui.graphics.Color(0xFF38BDF8),
@@ -807,6 +1373,131 @@ class ViewerActivity : ComponentActivity() {
                                     }
                                 }
 
+                                // Inline Quick Host Switcher
+                                if (showHostSwitcher && otherHosts.isNotEmpty()) {
+                                    HorizontalDivider(color = androidx.compose.ui.graphics.Color(0x33FFFFFF))
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 140.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Switch host",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = androidx.compose.ui.graphics.Color(0xFF94A3B8)
+                                        )
+                                        otherHosts.forEach { other ->
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = androidx.compose.ui.graphics.Color(0x1AFFFFFF),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        showHostSwitcher = false
+                                                        isExpanded = false
+                                                        onSwitchHost(other)
+                                                    }
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                                    Text(
+                                                        text = other.name,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = other.url.removePrefix("https://"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = androidx.compose.ui.graphics.Color(0xFF94A3B8),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Quick Tools Row: Clipboard Editor + 1-Tap Rotate
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = androidx.compose.ui.graphics.Color(0x2E38BDF8),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                showHostSwitcher = false
+                                                isExpanded = false
+                                                onOpenClipboard()
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentPaste,
+                                                contentDescription = null,
+                                                tint = androidx.compose.ui.graphics.Color(0xFFE0F2FE),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = "Clipboard",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = androidx.compose.ui.graphics.Color(0xFFE0F2FE),
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = androidx.compose.ui.graphics.Color(0x26FFFFFF),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                interactionTick++
+                                                onRotate()
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ScreenRotation,
+                                                contentDescription = "Rotate",
+                                                tint = androidx.compose.ui.graphics.Color(0xFFF1F5F9),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "Rotate",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = androidx.compose.ui.graphics.Color(0xFFF1F5F9),
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Session Actions Row: Reload + Disconnect
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -818,12 +1509,13 @@ class ViewerActivity : ComponentActivity() {
                                             .weight(1f)
                                             .clip(RoundedCornerShape(50))
                                             .clickable {
+                                                showHostSwitcher = false
                                                 isExpanded = false
                                                 onReload()
                                             }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.Center
                                         ) {
@@ -854,7 +1546,7 @@ class ViewerActivity : ComponentActivity() {
                                             .clickable { onDisconnect() }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.Center
                                         ) {
@@ -895,6 +1587,7 @@ class ViewerActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_NAME = "extra_name"
+        private const val JS_BRIDGE_NAME = "TailRemoteNative"
 
         fun createIntent(context: Context, url: String, name: String): Intent {
             return Intent(context, ViewerActivity::class.java).apply {

@@ -96,4 +96,16 @@ object TailscaleUrlValidator {
         val port = if (uri.port != -1) uri.port else DEFAULT_PORT
         return "https://$host:$port/api/status"
     }
+
+    fun buildClipboardUrl(baseUrl: String): String? {
+        val uri = try {
+            Uri.parse(baseUrl)
+        } catch (_: Exception) {
+            return null
+        }
+        if (!isAllowedTailscaleUri(uri)) return null
+        val host = uri.host!!.trimEnd('.')
+        val port = if (uri.port != -1) uri.port else DEFAULT_PORT
+        return "https://$host:$port/api/clipboard"
+    }
 }

@@ -1,22 +1,52 @@
 package com.tailremote.viewer.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.fragment.app.FragmentActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.tailremote.viewer.R
+import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailscaleApiClient
 import com.tailremote.viewer.data.TailscaleUrlValidator
 import com.tailremote.viewer.ui.theme.TailRemoteTheme
 import com.tailremote.viewer.viewer.ViewerActivity
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
     private var pendingScannedUrl by mutableStateOf<String?>(null)
@@ -24,7 +54,14 @@ class MainActivity : ComponentActivity() {
     private var pendingExportIncludeCreds: Boolean = false
     private var pendingExportPassphrase: String? = null
 
+    private var isLocked by mutableStateOf(false)
+    private var pendingShortcutLaunch: Pair<String, String>? = null
+    private var launchedChildActivity: Boolean = false
+    private var backgroundedAtMs: Long = 0L
+    private var biometricPromptShowing: Boolean = false
+
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
+        launchedChildActivity = false
         val raw = result.contents?.trim() ?: return@registerForActivityResult
         when (val validation = TailscaleUrlValidator.normalizeAndValidate(raw)) {
             is TailscaleUrlValidator.ValidationResult.Valid -> {
@@ -43,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private val createBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
+        launchedChildActivity = false
         val includeCreds = pendingExportIncludeCreds
         val passphrase = pendingExportPassphrase
         pendingExportIncludeCreds = false
@@ -55,6 +93,7 @@ class MainActivity : ComponentActivity() {
     private val openBackupLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
+        launchedChildActivity = false
         if (uri != null) {
             viewModel.importBackupFromUri(uri)
         }
@@ -63,53 +102,250 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        captureShortcutIntent(intent)
+
+        val biometricAvailable = isBiometricAvailable()
+        if (viewModel.settings.value.biometricLock && biometricAvailable) {
+            isLocked = true
+        } else {
+            flushPendingShortcut()
+        }
+
         setContent {
             TailRemoteTheme {
-                HostListScreen(
-                    viewModel = viewModel,
-                    isTailscaleAppInstalled = TailscaleApiClient.isTailscaleInstalled(this),
-                    pendingScannedUrl = pendingScannedUrl,
-                    onConsumeScannedUrl = { pendingScannedUrl = null },
-                    onConnect = { url, name ->
-                        startActivity(ViewerActivity.createIntent(this, url, name))
-                    },
-                    onScanQr = {
-                        val options = ScanOptions().apply {
-                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            setPrompt("Scan TailRemote host QR code (*.ts.net)")
-                            setBeepEnabled(false)
-                            setOrientationLocked(false)
+                if (isLocked) {
+                    LockScreenOverlay(onUnlockClick = { triggerBiometricPrompt() })
+                } else {
+                    HostListScreen(
+                        viewModel = viewModel,
+                        isTailscaleAppInstalled = TailscaleApiClient.isTailscaleInstalled(this),
+                        isBiometricAvailable = biometricAvailable,
+                        pendingScannedUrl = pendingScannedUrl,
+                        onConsumeScannedUrl = { pendingScannedUrl = null },
+                        onConnect = { url, name -> launchViewer(url, name) },
+                        onScanQr = {
+                            launchedChildActivity = true
+                            val options = ScanOptions().apply {
+                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                setPrompt("Scan TailRemote host QR code (*.ts.net)")
+                                setBeepEnabled(false)
+                                setOrientationLocked(false)
+                            }
+                            qrLauncher.launch(options)
+                        },
+                        onOpenTailscaleApp = {
+                            val tsIntent = packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
+                            if (tsIntent != null) {
+                                startActivity(tsIntent)
+                            } else {
+                                Toast.makeText(this, "Tailscale app is not installed.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onPinHomeShortcut = { host -> pinHostShortcut(host) },
+                        onRequestExportBackup = { includeCredentials, passphrase ->
+                            launchedChildActivity = true
+                            pendingExportIncludeCreds = includeCredentials
+                            pendingExportPassphrase = passphrase
+                            val suggestedName = if (includeCredentials) {
+                                "tailremote-backup-encrypted.json"
+                            } else {
+                                "tailremote-backup.json"
+                            }
+                            createBackupLauncher.launch(suggestedName)
+                        },
+                        onRequestImportBackup = {
+                            launchedChildActivity = true
+                            openBackupLauncher.launch(arrayOf("application/json", "*/*"))
                         }
-                        qrLauncher.launch(options)
-                    },
-                    onOpenTailscaleApp = {
-                        val intent = packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
-                        if (intent != null) {
-                            startActivity(intent)
-                        } else {
-                            Toast.makeText(this, "Tailscale app is not installed.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onRequestExportBackup = { includeCredentials, passphrase ->
-                        pendingExportIncludeCreds = includeCredentials
-                        pendingExportPassphrase = passphrase
-                        val suggestedName = if (includeCredentials) {
-                            "tailremote-backup-encrypted.json"
-                        } else {
-                            "tailremote-backup.json"
-                        }
-                        createBackupLauncher.launch(suggestedName)
-                    },
-                    onRequestImportBackup = {
-                        openBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                    }
-                )
+                    )
+                }
             }
+        }
+
+        if (isLocked) {
+            triggerBiometricPrompt()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureShortcutIntent(intent)
+        if (!isLocked) {
+            flushPendingShortcut()
+        } else {
+            triggerBiometricPrompt()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!launchedChildActivity) {
+            backgroundedAtMs = System.currentTimeMillis()
         }
     }
 
     override fun onResume() {
         super.onResume()
         viewModel.refreshVpnState()
+
+        val wasChild = launchedChildActivity
+        launchedChildActivity = false
+
+        if (!wasChild &&
+            !isLocked &&
+            backgroundedAtMs > 0L &&
+            System.currentTimeMillis() - backgroundedAtMs > LOCK_TIMEOUT_MS &&
+            viewModel.settings.value.biometricLock &&
+            isBiometricAvailable()
+        ) {
+            isLocked = true
+            triggerBiometricPrompt()
+        }
+        backgroundedAtMs = 0L
+    }
+
+    private fun captureShortcutIntent(incoming: Intent?) {
+        val url = incoming?.getStringExtra(EXTRA_SHORTCUT_URL) ?: return
+        val name = incoming.getStringExtra(EXTRA_SHORTCUT_NAME).orEmpty()
+        incoming.removeExtra(EXTRA_SHORTCUT_URL)
+        incoming.removeExtra(EXTRA_SHORTCUT_NAME)
+        pendingShortcutLaunch = url to name
+    }
+
+    private fun flushPendingShortcut() {
+        val pending = pendingShortcutLaunch ?: return
+        pendingShortcutLaunch = null
+        launchViewer(pending.first, pending.second)
+    }
+
+    private fun launchViewer(url: String, name: String) {
+        launchedChildActivity = true
+        startActivity(ViewerActivity.createIntent(this, url, name))
+    }
+
+    private fun pinHostShortcut(host: SavedHost) {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            Toast.makeText(this, "Home screen shortcuts are not supported by this launcher.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            putExtra(EXTRA_SHORTCUT_URL, host.url)
+            putExtra(EXTRA_SHORTCUT_NAME, host.name)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+
+        val shortcut = ShortcutInfoCompat.Builder(this, "tailremote_host_${host.id}")
+            .setShortLabel(host.name.take(24))
+            .setLongLabel("${host.name} (TailRemote)")
+            .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(launchIntent)
+            .build()
+
+        val requested = ShortcutManagerCompat.requestPinShortcut(this, shortcut, null)
+        if (requested) {
+            Toast.makeText(this, "Shortcut requested for ${host.name}.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Could not add shortcut to Home screen.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun isBiometricAvailable(): Boolean {
+        val manager = BiometricManager.from(this)
+        val result = manager.canAuthenticate(BIOMETRIC_AUTHENTICATORS)
+        return result == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun triggerBiometricPrompt() {
+        if (biometricPromptShowing || !isLocked) return
+        if (!isBiometricAvailable()) {
+            isLocked = false
+            flushPendingShortcut()
+            return
+        }
+
+        biometricPromptShowing = true
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricPromptShowing = false
+                    isLocked = false
+                    flushPendingShortcut()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    biometricPromptShowing = false
+                }
+
+                override fun onAuthenticationFailed() {
+                    // System prompt stays open for retry
+                }
+            }
+        )
+
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock TailRemote Viewer")
+            .setSubtitle("Authenticate to access your Tailscale hosts")
+            .setAllowedAuthenticators(BIOMETRIC_AUTHENTICATORS)
+            .build()
+
+        prompt.authenticate(promptInfo)
+    }
+
+    @Composable
+    private fun LockScreenOverlay(onUnlockClick: () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "TailRemote Viewer Locked",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Verify with fingerprint, face, or device PIN.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(onClick = onUnlockClick) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Unlock")
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_SHORTCUT_URL = "extra_shortcut_url"
+        const val EXTRA_SHORTCUT_NAME = "extra_shortcut_name"
+        private const val LOCK_TIMEOUT_MS = 60_000L
+        private const val BIOMETRIC_AUTHENTICATORS =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
     }
 }

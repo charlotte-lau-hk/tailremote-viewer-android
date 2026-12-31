@@ -7,7 +7,8 @@ data class SavedHost(
     val name: String,
     val url: String,
     val pinned: Boolean = false,
-    val lastConnectedAt: Long = 0L
+    val lastConnectedAt: Long = 0L,
+    val preferredOrientation: ViewerOrientation? = null
 )
 
 data class TailnetDevice(
@@ -65,6 +66,8 @@ data class ViewerSettings(
     val immersiveMode: Boolean = true,
     val confirmOnBack: Boolean = true,
     val showFloatingBar: Boolean = true,
+    val resizeForKeyboard: Boolean = true,
+    val biometricLock: Boolean = false,
     val orientation: ViewerOrientation = ViewerOrientation.AUTO
 )
 

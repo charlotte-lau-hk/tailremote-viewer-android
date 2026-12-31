@@ -194,6 +194,59 @@ class TailscaleApiClient {
         }
     }
 
+    suspend fun fetchRemoteClipboard(baseUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clipboardUrl = TailscaleUrlValidator.buildClipboardUrl(baseUrl)
+                ?: throw IllegalArgumentException("Invalid Tailscale host URL.")
+            val conn = (URL(clipboardUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val code = conn.responseCode
+                val body = readResponseBody(conn, code in 200..299)
+                if (code !in 200..299) {
+                    throw IllegalStateException("Remote clipboard read failed (HTTP $code)")
+                }
+                val json = JSONObject(body)
+                json.optString("text", "")
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    suspend fun pushRemoteClipboard(baseUrl: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clipboardUrl = TailscaleUrlValidator.buildClipboardUrl(baseUrl)
+                ?: throw IllegalArgumentException("Invalid Tailscale host URL.")
+            val conn = (URL(clipboardUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val payload = JSONObject().apply { put("text", text) }.toString()
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val body = readResponseBody(conn, false)
+                    val msg = runCatching { JSONObject(body).optString("error") }.getOrNull()
+                    throw IllegalStateException(
+                        msg?.takeIf { it.isNotBlank() } ?: "Remote clipboard write failed (HTTP $code)"
+                    )
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
     private fun isRecentlySeen(lastSeenIso: String): Boolean {
         if (lastSeenIso.isBlank()) return false
         return try {
