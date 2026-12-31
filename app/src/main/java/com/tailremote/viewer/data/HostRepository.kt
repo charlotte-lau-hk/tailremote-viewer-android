@@ -208,7 +208,8 @@ class HostRepository(context: Context) {
         return TailnetFilter(
             desktopsOnly = prefs.getBoolean(KEY_FILTER_DESKTOPS, true),
             onlineOnly = prefs.getBoolean(KEY_FILTER_ONLINE, false),
-            tailRemoteReadyOnly = prefs.getBoolean(KEY_FILTER_READY, false)
+            tailRemoteReadyOnly = prefs.getBoolean(KEY_FILTER_READY, false),
+            hideAlreadySaved = prefs.getBoolean(KEY_FILTER_HIDE_SAVED, false)
         )
     }
 
@@ -217,6 +218,7 @@ class HostRepository(context: Context) {
             .putBoolean(KEY_FILTER_DESKTOPS, filter.desktopsOnly)
             .putBoolean(KEY_FILTER_ONLINE, filter.onlineOnly)
             .putBoolean(KEY_FILTER_READY, filter.tailRemoteReadyOnly)
+            .putBoolean(KEY_FILTER_HIDE_SAVED, filter.hideAlreadySaved)
             .apply()
         _tailnetFilter.value = filter
     }
@@ -236,6 +238,7 @@ class HostRepository(context: Context) {
         private const val KEY_FILTER_DESKTOPS = "filter_desktops_only"
         private const val KEY_FILTER_ONLINE = "filter_online_only"
         private const val KEY_FILTER_READY = "filter_tailremote_ready_only"
+        private const val KEY_FILTER_HIDE_SAVED = "filter_hide_already_saved"
 
         private const val SEC_OAUTH_ID = "oauth_client_id"
         private const val SEC_OAUTH_SECRET = "oauth_client_secret"

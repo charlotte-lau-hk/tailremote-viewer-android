@@ -1,7 +1,10 @@
 package com.tailremote.viewer.ui
 
+import android.app.KeyguardManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +49,14 @@ import com.tailremote.viewer.data.TailscaleUrlValidator
 import com.tailremote.viewer.ui.theme.TailRemoteTheme
 import com.tailremote.viewer.viewer.ViewerActivity
 
+data class AppLockCapability(
+    val canLock: Boolean,
+    val hasBiometric: Boolean,
+    val hasDeviceCredential: Boolean,
+    val canEnrollBiometric: Boolean,
+    val statusNote: String
+)
+
 class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -55,6 +66,15 @@ class MainActivity : FragmentActivity() {
     private var pendingExportPassphrase: String? = null
 
     private var isLocked by mutableStateOf(false)
+    private var appLockCapability by mutableStateOf(
+        AppLockCapability(
+            canLock = false,
+            hasBiometric = false,
+            hasDeviceCredential = false,
+            canEnrollBiometric = false,
+            statusNote = ""
+        )
+    )
     private var pendingShortcutLaunch: Pair<String, String>? = null
     private var launchedChildActivity: Boolean = false
     private var backgroundedAtMs: Long = 0L
@@ -104,8 +124,8 @@ class MainActivity : FragmentActivity() {
 
         captureShortcutIntent(intent)
 
-        val biometricAvailable = isBiometricAvailable()
-        if (viewModel.settings.value.biometricLock && biometricAvailable) {
+        appLockCapability = detectAppLockCapability()
+        if (viewModel.settings.value.biometricLock && appLockCapability.canLock) {
             isLocked = true
         } else {
             flushPendingShortcut()
@@ -114,12 +134,16 @@ class MainActivity : FragmentActivity() {
         setContent {
             TailRemoteTheme {
                 if (isLocked) {
-                    LockScreenOverlay(onUnlockClick = { triggerBiometricPrompt() })
+                    LockScreenOverlay(
+                        hasBiometric = appLockCapability.hasBiometric,
+                        onUnlockClick = { triggerBiometricPrompt() }
+                    )
                 } else {
                     HostListScreen(
                         viewModel = viewModel,
                         isTailscaleAppInstalled = TailscaleApiClient.isTailscaleInstalled(this),
-                        isBiometricAvailable = biometricAvailable,
+                        appLockCapability = appLockCapability,
+                        onOpenBiometricSettings = { openBiometricSettings() },
                         pendingScannedUrl = pendingScannedUrl,
                         onConsumeScannedUrl = { pendingScannedUrl = null },
                         onConnect = { url, name -> launchViewer(url, name) },
@@ -188,6 +212,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshVpnState()
+        appLockCapability = detectAppLockCapability()
 
         val wasChild = launchedChildActivity
         launchedChildActivity = false
@@ -197,7 +222,7 @@ class MainActivity : FragmentActivity() {
             backgroundedAtMs > 0L &&
             System.currentTimeMillis() - backgroundedAtMs > LOCK_TIMEOUT_MS &&
             viewModel.settings.value.biometricLock &&
-            isBiometricAvailable()
+            appLockCapability.canLock
         ) {
             isLocked = true
             triggerBiometricPrompt()
@@ -252,15 +277,78 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun isBiometricAvailable(): Boolean {
+    private fun detectAppLockCapability(): AppLockCapability {
         val manager = BiometricManager.from(this)
-        val result = manager.canAuthenticate(BIOMETRIC_AUTHENTICATORS)
-        return result == BiometricManager.BIOMETRIC_SUCCESS
+        val bioResult = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        val hasBiometric = bioResult == BiometricManager.BIOMETRIC_SUCCESS
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val hasDeviceCredential = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            manager.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        } else {
+            keyguard?.isDeviceSecure == true
+        }
+        val canLock = hasBiometric || hasDeviceCredential
+        val canEnrollBiometric = bioResult == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+
+        val statusNote = when {
+            hasBiometric && hasDeviceCredential ->
+                "Ready: Fingerprint / Face + device screen lock (PIN / pattern)"
+            hasBiometric ->
+                "Ready: Fingerprint / Face"
+            canEnrollBiometric && hasDeviceCredential ->
+                "Screen lock (PIN / pattern) only — no fingerprint or face enrolled in this profile. Work Profiles manage biometrics separately."
+            hasDeviceCredential ->
+                "Screen lock (PIN / pattern) only — biometric hardware is not available in this profile."
+            canEnrollBiometric ->
+                "Unavailable — set up a screen lock or biometric in Android Settings."
+            else ->
+                "Unavailable — set a screen lock (PIN, pattern, or password) in Android Settings first."
+        }
+
+        return AppLockCapability(
+            canLock = canLock,
+            hasBiometric = hasBiometric,
+            hasDeviceCredential = hasDeviceCredential,
+            canEnrollBiometric = canEnrollBiometric,
+            statusNote = statusNote
+        )
+    }
+
+    private fun openBiometricSettings() {
+        launchedChildActivity = true
+        val enrollIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
+                putExtra(
+                    Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK
+                )
+            }
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+        val fallbackIntent = Intent(Settings.ACTION_SECURITY_SETTINGS)
+        try {
+            startActivity(enrollIntent)
+        } catch (_: Exception) {
+            try {
+                startActivity(fallbackIntent)
+            } catch (_: Exception) {
+                launchedChildActivity = false
+                Toast.makeText(
+                    this,
+                    "Open Android Settings → Security to set up screen lock or biometrics.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun triggerBiometricPrompt() {
         if (biometricPromptShowing || !isLocked) return
-        if (!isBiometricAvailable()) {
+        val capability = detectAppLockCapability()
+        appLockCapability = capability
+        if (!capability.canLock) {
             isLocked = false
             flushPendingShortcut()
             return
@@ -298,7 +386,10 @@ class MainActivity : FragmentActivity() {
     }
 
     @Composable
-    private fun LockScreenOverlay(onUnlockClick: () -> Unit) {
+    private fun LockScreenOverlay(
+        hasBiometric: Boolean,
+        onUnlockClick: () -> Unit
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -325,7 +416,11 @@ class MainActivity : FragmentActivity() {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Verify with fingerprint, face, or device PIN.",
+                    text = if (hasBiometric) {
+                        "Verify with fingerprint, face, or device screen lock."
+                    } else {
+                        "Verify with your device PIN, pattern, or password."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -344,8 +439,7 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_SHORTCUT_NAME = "extra_shortcut_name"
         private const val LOCK_TIMEOUT_MS = 60_000L
         private const val BIOMETRIC_AUTHENTICATORS =
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
     }
 }

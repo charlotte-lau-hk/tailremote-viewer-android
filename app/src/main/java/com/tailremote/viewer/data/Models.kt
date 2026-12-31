@@ -74,16 +74,18 @@ data class ViewerSettings(
 data class TailnetFilter(
     val desktopsOnly: Boolean = true,
     val onlineOnly: Boolean = false,
-    val tailRemoteReadyOnly: Boolean = false
+    val tailRemoteReadyOnly: Boolean = false,
+    val hideAlreadySaved: Boolean = false
 ) {
     val hasAnyFilter: Boolean
-        get() = desktopsOnly || onlineOnly || tailRemoteReadyOnly
+        get() = desktopsOnly || onlineOnly || tailRemoteReadyOnly || hideAlreadySaved
 
     fun summaryLabel(): String {
         val parts = buildList {
             if (desktopsOnly) add("Desktops")
             if (onlineOnly) add("Online")
             if (tailRemoteReadyOnly) add("TailRemote Ready")
+            if (hideAlreadySaved) add("Unsaved")
         }
         return if (parts.isEmpty()) "All devices" else parts.joinToString(" · ")
     }

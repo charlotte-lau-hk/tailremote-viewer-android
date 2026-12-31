@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
@@ -50,10 +52,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +68,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,13 +80,15 @@ import com.tailremote.viewer.data.HostReachability
 import com.tailremote.viewer.data.SavedHost
 import com.tailremote.viewer.data.TailnetDevice
 import com.tailremote.viewer.data.TailnetFilter
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HostListScreen(
     viewModel: MainViewModel,
     isTailscaleAppInstalled: Boolean,
-    isBiometricAvailable: Boolean,
+    appLockCapability: AppLockCapability,
+    onOpenBiometricSettings: () -> Unit,
     pendingScannedUrl: String?,
     onConsumeScannedUrl: () -> Unit,
     onConnect: (url: String, name: String) -> Unit,
@@ -104,6 +111,8 @@ fun HostListScreen(
     val pendingEncryptedBackup by viewModel.pendingEncryptedBackup.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val coroutineScope = rememberCoroutineScope()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingHost by remember { mutableStateOf<SavedHost?>(null) }
@@ -157,13 +166,6 @@ fun HostListScreen(
                     IconButton(onClick = { viewModel.refreshAll() }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh status")
                     }
-                    IconButton(onClick = { showTailnetSyncDialog = true }) {
-                        Icon(
-                            Icons.Rounded.CloudSync,
-                            contentDescription = "Tailnet sync",
-                            tint = if (apiConfig.isConfigured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     IconButton(onClick = { showSettingsDialog = true }) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Viewer settings")
                     }
@@ -171,417 +173,499 @@ fun HostListScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    editingHost = null
-                    showAddDialog = true
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                text = { Text("Add Host", fontWeight = FontWeight.SemiBold) }
-            )
+            if (pagerState.currentPage == 0) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        editingHost = null
+                        showAddDialog = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                    text = { Text("Add Host", fontWeight = FontWeight.SemiBold) }
+                )
+            }
         }
     ) { padding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(padding)
         ) {
-            if (!isVpnActive) {
-                item(key = "vpn_banner") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.VpnKey,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Tailscale VPN not detected",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Connect Tailscale to reach *.ts.net hosts.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                                    )
-                                }
-                            }
-                            if (isTailscaleAppInstalled) {
-                                TextButton(onClick = onOpenTailscaleApp) {
-                                    Text("Open", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+            PrimaryTabRow(
+                selectedTabIndex = pagerState.currentPage,
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.primary
+            ) {
+                Tab(
+                    selected = pagerState.currentPage == 0,
+                    onClick = { coroutineScope.launch { pagerState.animateScrollToPage(0) } },
+                    text = {
+                        Text(
+                            text = if (savedHosts.isNotEmpty()) "Saved (${savedHosts.size})" else "Saved",
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = if (pagerState.currentPage == 0) FontWeight.SemiBold else FontWeight.Normal
+                        )
                     }
-                }
-            }
-
-            item(key = "saved_header") {
-                SectionHeader(
-                    title = "Saved Hosts",
-                    subtitle = "${savedHosts.size} saved"
+                )
+                Tab(
+                    selected = pagerState.currentPage == 1,
+                    onClick = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
+                    text = {
+                        Text(
+                            text = if (apiConfig.isConfigured && tailnetDevices.isNotEmpty()) {
+                                "Tailnet (${tailnetDevices.size})"
+                            } else {
+                                "Tailnet"
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = if (pagerState.currentPage == 1) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
                 )
             }
 
-            if (savedHosts.isEmpty()) {
-                item(key = "saved_empty") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "No saved hosts yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Add a Tailscale host (e.g. mac-mini.tail1234.ts.net), scan a TailRemote QR code, or sync from your tailnet below.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedButton(
-                                    onClick = onScanQr,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Scan QR", maxLines = 1, softWrap = false)
-                                }
-                                OutlinedButton(
-                                    onClick = { showAddDialog = true },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Add Host", maxLines = 1, softWrap = false)
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                items(savedHosts, key = { it.id }) { host ->
-                    SavedHostCard(
-                        host = host,
-                        reachability = reachability[host.url] ?: HostReachability.Unknown,
-                        onConnect = { onConnect(host.url, host.name) },
-                        onTogglePin = { viewModel.togglePin(host.id) },
-                        onAddToHomeScreen = { onPinHomeShortcut(host) },
-                        onEdit = {
-                            editingHost = host
-                            showAddDialog = true
-                        },
-                        onDelete = { viewModel.deleteHost(host.id) }
-                    )
-                }
-            }
-
-            item(key = "tailnet_header") {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            if (!isVpnActive) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp)
                 ) {
-                    SectionHeader(
-                        title = "Tailnet Devices",
-                        subtitle = if (apiConfig.isConfigured) {
-                            "${tailnetDevices.size} discovered"
-                        } else {
-                            "Optional API sync"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.VpnKey,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Tailscale VPN not detected",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Connect Tailscale to reach *.ts.net hosts.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                                )
+                            }
                         }
-                    )
-                    if (apiConfig.isConfigured) {
-                        TextButton(onClick = { showTailnetSyncDialog = true }) {
-                            Text("Configure")
+                        if (isTailscaleAppInstalled) {
+                            TextButton(onClick = onOpenTailscaleApp) {
+                                Text("Open", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
             }
 
-            if (!apiConfig.isConfigured) {
-                item(key = "tailnet_setup_card") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { page ->
+                if (page == 0) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Read your tailnet host list automatically",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Connect a read-only Tailscale OAuth client (devices:core:read) or API token to list your tailnet machines and detect which ones are running TailRemote on :7443.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedButton(onClick = { showTailnetSyncDialog = true }) {
-                                Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Connect Tailscale API")
-                            }
-                        }
-                    }
-                }
-            } else {
-                val filtered = tailnetDevices.filter { device ->
-                    val passDesktop = !tailnetFilter.desktopsOnly || device.isDesktopCandidate
-                    val passOnline = !tailnetFilter.onlineOnly || device.isOnline
-                    val state = reachability[device.tailRemoteUrl]
-                    val passReady = !tailnetFilter.tailRemoteReadyOnly || state is HostReachability.Ready
-                    passDesktop && passOnline && passReady
-                }
-                val isProbingAny = tailnetDevices.any { device ->
-                    reachability[device.tailRemoteUrl] is HostReachability.Checking
-                }
-
-                item(key = "tailnet_filters") {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box {
-                            FilterChip(
-                                selected = tailnetFilter.hasAnyFilter,
-                                onClick = { showFilterMenu = true },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FilterList,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = "${tailnetFilter.summaryLabel()} (${filtered.size})",
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowDropDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            )
-
-                            DropdownMenu(
-                                expanded = showFilterMenu,
-                                onDismissRequest = { showFilterMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text("Desktops only", fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "macOS, Windows, Linux",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    },
-                                    trailingIcon = {
-                                        Checkbox(
-                                            checked = tailnetFilter.desktopsOnly,
-                                            onCheckedChange = null
-                                        )
-                                    },
-                                    onClick = {
-                                        viewModel.updateTailnetFilter(
-                                            tailnetFilter.copy(desktopsOnly = !tailnetFilter.desktopsOnly)
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text("Online only", fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "Hide offline tailnet devices",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    },
-                                    trailingIcon = {
-                                        Checkbox(
-                                            checked = tailnetFilter.onlineOnly,
-                                            onCheckedChange = null
-                                        )
-                                    },
-                                    onClick = {
-                                        viewModel.updateTailnetFilter(
-                                            tailnetFilter.copy(onlineOnly = !tailnetFilter.onlineOnly)
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text("TailRemote ready only", fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "Hide hosts without :7443 active",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    },
-                                    trailingIcon = {
-                                        Checkbox(
-                                            checked = tailnetFilter.tailRemoteReadyOnly,
-                                            onCheckedChange = null
-                                        )
-                                    },
-                                    onClick = {
-                                        viewModel.updateTailnetFilter(
-                                            tailnetFilter.copy(tailRemoteReadyOnly = !tailnetFilter.tailRemoteReadyOnly)
-                                        )
-                                    }
-                                )
-                                if (tailnetFilter.hasAnyFilter) {
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                "Show all devices",
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        },
-                                        onClick = {
-                                            viewModel.updateTailnetFilter(
-                                                TailnetFilter(
-                                                    desktopsOnly = false,
-                                                    onlineOnly = false,
-                                                    tailRemoteReadyOnly = false
-                                                )
-                                            )
-                                            showFilterMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (isSyncing || (tailnetFilter.tailRemoteReadyOnly && isProbingAny)) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        }
-                    }
-                }
-
-                if (syncError != null) {
-                    item(key = "tailnet_error") {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = syncError!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (filtered.isEmpty() && !isSyncing && syncError == null) {
-                    item(key = "tailnet_empty") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = when {
-                                    tailnetFilter.tailRemoteReadyOnly && isProbingAny ->
-                                        "Checking online devices for TailRemote on :7443…"
-                                    tailnetFilter.tailRemoteReadyOnly && !isVpnActive ->
-                                        "Connect Tailscale VPN to detect TailRemote hosts."
-                                    tailnetFilter.hasAnyFilter ->
-                                        "No devices match the current filter."
-                                    else ->
-                                        "No tailnet devices found."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (tailnetFilter.hasAnyFilter && !isProbingAny) {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.updateTailnetFilter(
-                                            TailnetFilter(
-                                                desktopsOnly = false,
-                                                onlineOnly = false,
-                                                tailRemoteReadyOnly = false
-                                            )
-                                        )
-                                    }
+                        if (savedHosts.isEmpty()) {
+                            item(key = "saved_empty") {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Show all")
+                                    Column(
+                                        modifier = Modifier.padding(20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "No saved hosts yet",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Add a Tailscale host (e.g. mac-mini.tail1234.ts.net), scan a TailRemote QR code, or discover devices on the Tailnet tab.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = onScanQr,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Scan QR", maxLines = 1, softWrap = false)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showAddDialog = true },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Add Host", maxLines = 1, softWrap = false)
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        TextButton(
+                                            onClick = { coroutineScope.launch { pagerState.animateScrollToPage(1) } }
+                                        ) {
+                                            Text("Browse Tailnet devices")
+                                        }
+                                    }
                                 }
+                            }
+                        } else {
+                            items(savedHosts, key = { it.id }) { host ->
+                                SavedHostCard(
+                                    host = host,
+                                    reachability = reachability[host.url] ?: HostReachability.Unknown,
+                                    onConnect = { onConnect(host.url, host.name) },
+                                    onTogglePin = { viewModel.togglePin(host.id) },
+                                    onAddToHomeScreen = { onPinHomeShortcut(host) },
+                                    onEdit = {
+                                        editingHost = host
+                                        showAddDialog = true
+                                    },
+                                    onDelete = { viewModel.deleteHost(host.id) }
+                                )
                             }
                         }
                     }
                 } else {
-                    items(filtered, key = { "ts_${it.id}" }) { device ->
-                        val isSaved = savedHosts.any { it.url.equals(device.tailRemoteUrl, ignoreCase = true) }
-                        TailnetDeviceCard(
-                            device = device,
-                            reachability = reachability[device.tailRemoteUrl] ?: HostReachability.Unknown,
-                            isSaved = isSaved,
-                            onConnect = { onConnect(device.tailRemoteUrl, device.hostname) },
-                            onSave = { viewModel.saveTailnetDevice(device) }
-                        )
+                    val savedUrlSet = remember(savedHosts) {
+                        savedHosts.map { it.url.lowercase() }.toSet()
+                    }
+                    val filtered = tailnetDevices.filter { device ->
+                        val passDesktop = !tailnetFilter.desktopsOnly || device.isDesktopCandidate
+                        val passOnline = !tailnetFilter.onlineOnly || device.isOnline
+                        val state = reachability[device.tailRemoteUrl]
+                        val passReady = !tailnetFilter.tailRemoteReadyOnly || state is HostReachability.Ready
+                        val isSaved = device.tailRemoteUrl.lowercase() in savedUrlSet
+                        val passUnsaved = !tailnetFilter.hideAlreadySaved || !isSaved
+                        passDesktop && passOnline && passReady && passUnsaved
+                    }
+                    val isProbingAny = tailnetDevices.any { device ->
+                        reachability[device.tailRemoteUrl] is HostReachability.Checking
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!apiConfig.isConfigured) {
+                            item(key = "tailnet_setup_card") {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(
+                                            text = "Read your tailnet host list automatically",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Connect a read-only Tailscale OAuth client (devices:core:read) or API token to list your tailnet machines and detect which ones are running TailRemote on :7443.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        OutlinedButton(onClick = { showTailnetSyncDialog = true }) {
+                                            Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Connect Tailscale API")
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            item(key = "tailnet_controls") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box {
+                                            FilterChip(
+                                                selected = tailnetFilter.hasAnyFilter,
+                                                onClick = { showFilterMenu = true },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.FilterList,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = "${tailnetFilter.summaryLabel()} (${filtered.size})",
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                trailingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ArrowDropDown,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            )
+
+                                            DropdownMenu(
+                                                expanded = showFilterMenu,
+                                                onDismissRequest = { showFilterMenu = false }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text("Desktops only", fontWeight = FontWeight.Medium)
+                                                            Text(
+                                                                "macOS, Windows, Linux",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    },
+                                                    trailingIcon = {
+                                                        Checkbox(
+                                                            checked = tailnetFilter.desktopsOnly,
+                                                            onCheckedChange = null
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        viewModel.updateTailnetFilter(
+                                                            tailnetFilter.copy(desktopsOnly = !tailnetFilter.desktopsOnly)
+                                                        )
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text("Online only", fontWeight = FontWeight.Medium)
+                                                            Text(
+                                                                "Hide offline tailnet devices",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    },
+                                                    trailingIcon = {
+                                                        Checkbox(
+                                                            checked = tailnetFilter.onlineOnly,
+                                                            onCheckedChange = null
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        viewModel.updateTailnetFilter(
+                                                            tailnetFilter.copy(onlineOnly = !tailnetFilter.onlineOnly)
+                                                        )
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text("TailRemote ready only", fontWeight = FontWeight.Medium)
+                                                            Text(
+                                                                "Hide hosts without :7443 active",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    },
+                                                    trailingIcon = {
+                                                        Checkbox(
+                                                            checked = tailnetFilter.tailRemoteReadyOnly,
+                                                            onCheckedChange = null
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        viewModel.updateTailnetFilter(
+                                                            tailnetFilter.copy(tailRemoteReadyOnly = !tailnetFilter.tailRemoteReadyOnly)
+                                                        )
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text("Hide already saved", fontWeight = FontWeight.Medium)
+                                                            Text(
+                                                                "Only show unsaved tailnet hosts",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    },
+                                                    trailingIcon = {
+                                                        Checkbox(
+                                                            checked = tailnetFilter.hideAlreadySaved,
+                                                            onCheckedChange = null
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        viewModel.updateTailnetFilter(
+                                                            tailnetFilter.copy(hideAlreadySaved = !tailnetFilter.hideAlreadySaved)
+                                                        )
+                                                    }
+                                                )
+                                                if (tailnetFilter.hasAnyFilter) {
+                                                    HorizontalDivider()
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                "Show all devices",
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            viewModel.updateTailnetFilter(
+                                                                TailnetFilter(
+                                                                    desktopsOnly = false,
+                                                                    onlineOnly = false,
+                                                                    tailRemoteReadyOnly = false,
+                                                                    hideAlreadySaved = false
+                                                                )
+                                                            )
+                                                            showFilterMenu = false
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (isSyncing || (tailnetFilter.tailRemoteReadyOnly && isProbingAny)) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        }
+                                    }
+
+                                    TextButton(
+                                        onClick = { showTailnetSyncDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.CloudSync,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("API", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+
+                            if (syncError != null) {
+                                item(key = "tailnet_error") {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = syncError!!,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (filtered.isEmpty() && !isSyncing && syncError == null) {
+                                item(key = "tailnet_empty") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                tailnetFilter.tailRemoteReadyOnly && isProbingAny ->
+                                                    "Checking online devices for TailRemote on :7443…"
+                                                tailnetFilter.tailRemoteReadyOnly && !isVpnActive ->
+                                                    "Connect Tailscale VPN to detect TailRemote hosts."
+                                                tailnetFilter.hasAnyFilter ->
+                                                    "No devices match the current filter."
+                                                else ->
+                                                    "No tailnet devices found."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (tailnetFilter.hasAnyFilter && !isProbingAny) {
+                                            TextButton(
+                                                onClick = {
+                                                    viewModel.updateTailnetFilter(
+                                                        TailnetFilter(
+                                                            desktopsOnly = false,
+                                                            onlineOnly = false,
+                                                            tailRemoteReadyOnly = false,
+                                                            hideAlreadySaved = false
+                                                        )
+                                                    )
+                                                }
+                                            ) {
+                                                Text("Show all")
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(filtered, key = { "ts_${it.id}" }) { device ->
+                                    val isSaved = device.tailRemoteUrl.lowercase() in savedUrlSet
+                                    TailnetDeviceCard(
+                                        device = device,
+                                        reachability = reachability[device.tailRemoteUrl] ?: HostReachability.Unknown,
+                                        isSaved = isSaved,
+                                        onConnect = { onConnect(device.tailRemoteUrl, device.hostname) },
+                                        onSave = { viewModel.saveTailnetDevice(device) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -625,7 +709,8 @@ fun HostListScreen(
     if (showSettingsDialog) {
         ViewerSettingsDialog(
             currentSettings = settings,
-            isBiometricAvailable = isBiometricAvailable,
+            appLockCapability = appLockCapability,
+            onOpenBiometricSettings = onOpenBiometricSettings,
             onDismiss = { showSettingsDialog = false },
             onUpdateSettings = { viewModel.updateSettings(it) },
             onOpenExportBackup = { showExportDialog = true },
@@ -651,25 +736,6 @@ fun HostListScreen(
             onUnlock = { passphrase, onError, onSuccess ->
                 viewModel.unlockEncryptedBackup(passphrase, onError, onSuccess)
             }
-        )
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, subtitle: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -794,7 +860,7 @@ private fun SavedHostCard(
                     )
                     DropdownMenuItem(
                         text = { Text("Add to Home screen") },
-                        leadingIcon = { Icon(Icons.Rounded.AddToHomeScreen, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             onAddToHomeScreen()

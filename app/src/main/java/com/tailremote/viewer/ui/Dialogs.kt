@@ -2,12 +2,14 @@ package com.tailremote.viewer.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -21,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -402,7 +405,8 @@ fun TailnetSyncDialog(
 @Composable
 fun ViewerSettingsDialog(
     currentSettings: ViewerSettings,
-    isBiometricAvailable: Boolean,
+    appLockCapability: AppLockCapability,
+    onOpenBiometricSettings: () -> Unit,
     onDismiss: () -> Unit,
     onUpdateSettings: (ViewerSettings) -> Unit,
     onOpenExportBackup: () -> Unit,
@@ -465,16 +469,52 @@ fun ViewerSettingsDialog(
                         onUpdateSettings(settings)
                     }
                 )
-                if (isBiometricAvailable) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SettingToggleRow(
                         title = "Biometric / PIN app lock",
-                        subtitle = "Require fingerprint, face, or device PIN to open app",
-                        checked = settings.biometricLock,
+                        subtitle = "Require device unlock to open the app",
+                        checked = settings.biometricLock && appLockCapability.canLock,
+                        enabled = appLockCapability.canLock,
                         onCheckedChange = {
                             settings = settings.copy(biometricLock = it)
                             onUpdateSettings(settings)
                         }
                     )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = appLockCapability.statusNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (appLockCapability.hasBiometric) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                            if (appLockCapability.canEnrollBiometric || !appLockCapability.canLock) {
+                                TextButton(
+                                    onClick = onOpenBiometricSettings,
+                                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (appLockCapability.canEnrollBiometric) {
+                                            "Open biometric settings"
+                                        } else {
+                                            "Open security settings"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 HorizontalDivider()
@@ -757,7 +797,8 @@ private fun SettingToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
@@ -767,9 +808,22 @@ private fun SettingToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(text = title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                }
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
