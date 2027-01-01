@@ -1028,36 +1028,42 @@ fun HostStatusDialog(
             }
         },
         confirmButton = {
+            if (isReady) {
+                Button(onClick = {
+                    onDismiss()
+                    onConnect()
+                }) {
+                    Text("Connect")
+                }
+            } else {
+                Button(onClick = onDismiss) {
+                    Text("Close")
+                }
+            }
+        },
+        dismissButton = {
             when {
+                isReady -> {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel")
+                    }
+                }
                 !isVpnActive && isTailscaleAppInstalled -> {
-                    Button(onClick = {
+                    TextButton(onClick = {
                         onDismiss()
                         onOpenTailscaleApp()
                     }) {
                         Text("Open Tailscale")
                     }
                 }
-                isReady -> {
-                    Button(onClick = {
-                        onDismiss()
-                        onConnect()
-                    }) {
-                        Text("Connect")
-                    }
-                }
                 else -> {
-                    Button(
+                    TextButton(
                         enabled = !isChecking,
                         onClick = onRecheck
                     ) {
                         Text(if (isChecking) "Checking…" else "Re-check")
                     }
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
             }
         }
     )

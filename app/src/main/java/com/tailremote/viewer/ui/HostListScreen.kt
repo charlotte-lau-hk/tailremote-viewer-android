@@ -350,16 +350,12 @@ fun HostListScreen(
                                     host = host,
                                     reachability = hostState,
                                     onConnect = {
-                                        if (isVpnActive && hostState is HostReachability.Ready) {
-                                            onConnect(host.url, host.name)
-                                        } else {
-                                            inspectedHost = HostStatusTarget(
-                                                name = host.name,
-                                                url = host.url
-                                            )
-                                            if (isVpnActive && hostState is HostReachability.Unknown) {
-                                                viewModel.probeUrls(listOf(host.url))
-                                            }
+                                        inspectedHost = HostStatusTarget(
+                                            name = host.name,
+                                            url = host.url
+                                        )
+                                        if (isVpnActive && hostState is HostReachability.Unknown) {
+                                            viewModel.probeUrls(listOf(host.url))
                                         }
                                     },
                                     onTogglePin = { viewModel.togglePin(host.id) },
@@ -677,19 +673,15 @@ fun HostListScreen(
                                         reachability = devState,
                                         isSaved = isSaved,
                                         onConnect = {
-                                            if (isVpnActive && device.isOnline && devState is HostReachability.Ready) {
-                                                onConnect(device.tailRemoteUrl, device.hostname)
-                                            } else {
-                                                inspectedHost = HostStatusTarget(
-                                                    name = device.hostname,
-                                                    url = device.tailRemoteUrl,
-                                                    os = device.os,
-                                                    tailnetOnline = device.isOnline,
-                                                    lastSeen = device.lastSeen
-                                                )
-                                                if (isVpnActive && device.isOnline && devState is HostReachability.Unknown) {
-                                                    viewModel.probeUrls(listOf(device.tailRemoteUrl))
-                                                }
+                                            inspectedHost = HostStatusTarget(
+                                                name = device.hostname,
+                                                url = device.tailRemoteUrl,
+                                                os = device.os,
+                                                tailnetOnline = device.isOnline,
+                                                lastSeen = device.lastSeen
+                                            )
+                                            if (isVpnActive && device.isOnline && devState is HostReachability.Unknown) {
+                                                viewModel.probeUrls(listOf(device.tailRemoteUrl))
                                             }
                                         },
                                         onSave = { viewModel.saveTailnetDevice(device) }

@@ -1,0 +1,2 @@
+- Tapping an available host now opens a Host Status confirmation dialog showing live Tailnet and :7443 latency status before connecting
+- For unavailable hosts, Close is now the default primary button with Re-check (or Open Tailscale) as the secondary button
